@@ -1209,7 +1209,7 @@ async function hapusKelas(id) {
 }
 
 /* ---- Mata pelajaran ---- */
-let MAPELD = [], SOALD = [], MAPEL_BUKA = {};
+let MAPELD = [], SOALD = [], MAPEL_BUKA = {}, MAPEL_TUJUAN = '';
 const statusCls = { 'Dibuka': 's-buka', 'Ditutup': 's-tutup', 'Nonaktif': 's-tutup', 'Belum dibuka': 's-belum' };
 async function mapelPanel() {
   try { const r = await api('mapel_daftar'); if (!r.ok) return alert(r.msg); MAPELD = r.mapel; mapelUI(); } catch (e) { alert(e.message); }
@@ -1218,6 +1218,9 @@ function mapelUI() {
   panel('Mata pelajaran & soal',
     '<p class="hl">Setiap mata pelajaran punya soal, token, dan jadwal sendiri. Langkah: tambah mapel, isi soal, buat token, atur jadwal.</p>' +
     '<div class="row2"><input class="in s" id="mpBaru" placeholder="Nama mata pelajaran baru, mis. Matematika" style="flex:1;min-width:200px" onkeydown="if(event.key===\'Enter\')mapelBaru()"><button class="tb xls" onclick="mapelBaru()">+ Tambah mapel</button></div><div id="pnMsg" class="pm"></div>' +
+    (MAPELD.length ? '<div class="mp" style="background:var(--teal-l,#e8f5f2)"><div class="mh"><b>📝 Tambah soal</b></div><label class="fl">Simpan soal ke folder (mata pelajaran):</label>' +
+      '<select class="in s" id="mpTujuan" onchange="MAPEL_TUJUAN=this.value">' + MAPELD.map(m => '<option value="' + m.id + '"' + (m.id === MAPEL_TUJUAN ? ' selected' : '') + '>' + esc(m.nama) + ' (' + m.jumlahSoal + ' soal)</option>').join('') + '</select>' +
+      '<div class="row2"><button class="tb xls" onclick="soalBaruDi(\'tulis\')">✏ Tulis soal</button><button class="tb" onclick="soalBaruDi(\'impor\')">📥 Impor dari Word, PDF, foto</button><button class="tb" onclick="soalBaruDi(\'daftar\')">📋 Lihat daftar soal</button></div></div>' : '') +
     (MAPELD.map(m => '<details class="mp folder" ' + (MAPEL_BUKA[m.id] ? 'open' : '') + ' ontoggle="MAPEL_BUKA[\'' + m.id + '\']=this.open"><summary class="mh"><b>📁 ' + esc(m.nama) + '</b><span class="st ' + (statusCls[m.status] || '') + '">' + esc(m.status) + '</span></summary>' +
       '<small>' + m.jumlahSoal + ' soal · ' + m.jumlahToken + ' token · ' + m.durasi + ' menit<br>' + (m.bukaTeks ? 'Buka ' + esc(m.bukaTeks) : 'Buka: kapan saja') + ' · ' + (m.tutupTeks ? 'Tutup ' + esc(m.tutupTeks) : 'Tutup: tidak dibatasi') + '</small>' +
       '<div class="row2"><button class="tb xls" onclick="soalPanel(\'' + m.id + '\')">✏ Soal</button><button class="tb" onclick="pratinjau(\'' + m.id + '\')">👁 Coba soal</button><button class="tb" onclick="jadwalForm(\'' + m.id + '\')">🗓 Jadwal &amp; nama</button></div>' +
@@ -1267,7 +1270,14 @@ function kunciTampil(s) {
   if (s.jenis === 'ur') return 'dinilai guru, skor maks ' + (s.bobot || 10);
   return k;
 }
+async function soalBaruDi(mode) {
+  const mid = ($('mpTujuan') && $('mpTujuan').value) || MAPEL_TUJUAN; if (!mid) return pesan('Pilih folder mata pelajaran dulu.');
+  MAPEL_TUJUAN = mid;
+  try { const r = await api('soal_daftar', { mapel: mid }); if (!r.ok) return alert(r.msg); SOALD = r.soal; } catch (e) { return alert(e.message); }
+  if (mode === 'tulis') soalForm(mid); else if (mode === 'impor') imporForm(mid); else soalUI(mid);
+}
 async function soalPanel(mid) {
+  MAPEL_TUJUAN = mid;
   try { const r = await api('soal_daftar', { mapel: mid }); if (!r.ok) return alert(r.msg); SOALD = r.soal; soalUI(mid); } catch (e) { alert(e.message); }
 }
 function soalUI(mid) {
