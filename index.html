@@ -109,7 +109,7 @@ button{cursor:pointer;border:none}
 .stim-text{line-height:1.7;font-size:16.5px;white-space:pre-wrap}
 .qtext{font-family:'Fraunces',serif;font-size:22px;line-height:1.45;margin-bottom:22px;white-space:pre-wrap;font-weight:500}
 .card img{max-width:100%;border-radius:10px;margin:8px 0}
-.qimg{cursor:zoom-in;display:block;background:#fff;border:1px solid var(--line)}
+.aud{margin:8px 0}.qaud{width:100%;max-width:420px}.aus{color:var(--muted);margin-left:6px}.qimg{cursor:zoom-in;display:block;background:#fff;border:1px solid var(--line)}
 .oimg{max-height:140px;margin:0}
 .opt{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:10px;font-size:17px;color:var(--ink);transition:.12s}
 .opt:hover{border-color:var(--teal)}
@@ -704,7 +704,24 @@ const kunciSimpan = () => 'ujian_' + KODE_KELAS + '_' + TOKEN;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const driveFix = u => { const m = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&(?:amp;)?)?id=)([-\w]{20,})/); return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w1000' : u; };
-const rich = (s, zoom = true) => esc(s).replace(/\[img:((?:https?:\/\/|data:image\/)[^\]\s]+)\]/g, (_, u) =>
+let PUTAR = {};
+try { PUTAR = JSON.parse(sessionStorage.getItem('ujian_putar') || '{}'); } catch (e) { PUTAR = {}; }
+const simpanPutar = () => { try { sessionStorage.setItem('ujian_putar', JSON.stringify(PUTAR)); } catch (e) {} };
+const audHtml = (batas, mime, data) => {
+  const src = 'data:' + mime + ';base64,' + data, max = +batas || 0;
+  if (!max || (typeof PRAT !== 'undefined' && PRAT)) return '<div class="aud"><audio class="qaud" controls controlsList="nodownload" preload="metadata" src="' + src + '"></audio>' + (max ? '<small class="aus">Pratinjau: pada siswa audio hanya bisa diputar ' + max + ' kali.</small>' : '') + '</div>';
+  const key = mime + data.length + data.slice(0, 24), pakai = PUTAR[key] || 0, sisa = Math.max(0, max - pakai);
+  return '<div class="aud" data-max="' + max + '" data-k="' + key + '"><button type="button" class="tb audb" onclick="putarAudio(this)"' + (sisa ? '' : ' disabled') + '>' + (sisa ? '🎧 Putar audio' : '🎧 Audio sudah diputar') + '</button> <small class="aus">' + (sisa ? 'Boleh diputar ' + sisa + ' kali lagi.' : 'Kesempatan memutar sudah habis.') + '</small><audio preload="auto" src="' + src + '"></audio></div>';
+};
+function putarAudio(btn) {
+  const box = btn.closest('.aud'), a = box.querySelector('audio'), max = +box.dataset.max, key = box.dataset.k, st = box.querySelector('.aus');
+  if ((PUTAR[key] || 0) >= max) return;
+  PUTAR[key] = (PUTAR[key] || 0) + 1; simpanPutar(); btn.disabled = true; btn.textContent = '🔊 Sedang diputar…'; st.textContent = 'Dengarkan baik-baik.';
+  const akhir = () => { const sisa = max - (PUTAR[key] || 0); btn.disabled = sisa <= 0; btn.textContent = sisa > 0 ? '🎧 Putar lagi' : '🎧 Audio sudah diputar'; st.textContent = sisa > 0 ? 'Boleh diputar ' + sisa + ' kali lagi.' : 'Kesempatan memutar sudah habis.'; };
+  a.onended = akhir; a.onerror = () => { PUTAR[key]--; simpanPutar(); btn.disabled = false; btn.textContent = '🎧 Putar audio'; st.textContent = 'Audio tidak dapat diputar di perangkat ini. Coba lagi.'; };
+  a.currentTime = 0; const pr = a.play(); if (pr && pr.catch) pr.catch(() => a.onerror());
+}
+const rich = (s, zoom = true) => esc(s).replace(/\[aud:(\d):([a-z0-9\/+.\-]+);base64,([A-Za-z0-9+\/=]+)\]/g, (_, b, m, d) => audHtml(b, m, d)).replace(/\[img:((?:https?:\/\/|data:image\/)[^\]\s]+)\]/g, (_, u) =>
   '<img class="' + (zoom ? 'qimg' : 'oimg') + '" src="' + (u.indexOf('data:') === 0 ? u : driveFix(u.replace(/&amp;/g, '&'))) + '" alt="gambar soal" loading="lazy"' +
   (zoom ? ' onclick="zoomImg(this)"' : '') + ' onerror="this.outerHTML=\'<i style=color:#b91c1c>[gambar tidak dapat dimuat]</i>\'">');
 function zoomImg(el) {
@@ -1220,7 +1237,7 @@ function mapelUI() {
     '<div class="row2"><input class="in s" id="mpBaru" placeholder="Nama mata pelajaran baru, mis. Matematika" style="flex:1;min-width:200px" onkeydown="if(event.key===\'Enter\')mapelBaru()"><button class="tb xls" onclick="mapelBaru()">+ Tambah mapel</button></div><div id="pnMsg" class="pm"></div>' +
     (MAPELD.length ? '<div class="mp" style="background:var(--teal-l,#e8f5f2)"><div class="mh"><b>📝 Tambah soal</b></div><label class="fl">Simpan soal ke folder (mata pelajaran):</label>' +
       '<select class="in s" id="mpTujuan" onchange="MAPEL_TUJUAN=this.value">' + MAPELD.map(m => '<option value="' + m.id + '"' + (m.id === MAPEL_TUJUAN ? ' selected' : '') + '>' + esc(m.nama) + ' (' + m.jumlahSoal + ' soal)</option>').join('') + '</select>' +
-      '<div class="row2"><button class="tb xls" onclick="soalBaruDi(\'tulis\')">✏ Tulis soal</button><button class="tb" onclick="soalBaruDi(\'impor\')">📥 Impor dari Word, PDF, foto</button><button class="tb" onclick="soalBaruDi(\'daftar\')">📋 Lihat daftar soal</button></div></div>' : '') +
+      '<div class="row2"><button class="tb xls" onclick="soalBaruDi(\'tulis\')">✏ Tulis soal</button><button class="tb" onclick="soalBaruDi(\'impor\')">📥 Impor dari Word, PDF, foto</button><button class="tb" onclick="soalBaruDi(\'daftar\')">📋 Lihat daftar soal</button><button class="tb" onclick="soalBaruDi(\'salin\')">📚 Salin dari mapel/kelas lain</button></div></div>' : '') +
     (MAPELD.map(m => '<details class="mp folder" ' + (MAPEL_BUKA[m.id] ? 'open' : '') + ' ontoggle="MAPEL_BUKA[\'' + m.id + '\']=this.open"><summary class="mh"><b>📁 ' + esc(m.nama) + '</b><span class="st ' + (statusCls[m.status] || '') + '">' + esc(m.status) + '</span></summary>' +
       '<small>' + m.jumlahSoal + ' soal · ' + m.jumlahToken + ' token · ' + m.durasi + ' menit<br>' + (m.bukaTeks ? 'Buka ' + esc(m.bukaTeks) : 'Buka: kapan saja') + ' · ' + (m.tutupTeks ? 'Tutup ' + esc(m.tutupTeks) : 'Tutup: tidak dibatasi') + '</small>' +
       '<div class="row2"><button class="tb xls" onclick="soalPanel(\'' + m.id + '\')">✏ Soal</button><button class="tb" onclick="pratinjau(\'' + m.id + '\')">👁 Coba soal</button><button class="tb" onclick="jadwalForm(\'' + m.id + '\')">🗓 Jadwal &amp; nama</button></div>' +
@@ -1270,11 +1287,42 @@ function kunciTampil(s) {
   if (s.jenis === 'ur') return 'dinilai guru, skor maks ' + (s.bobot || 10);
   return k;
 }
+/* ---------- Bank soal: salin soal dari mapel / kelas lain ---------- */
+let BANKSOAL = [];
+async function salinPanel(mid) {
+  let r; try { r = await api('bank_daftar'); } catch (e) { return alert('Gagal menghubungi server.'); }
+  if (!r.ok) return alert(r.msg);
+  const tj = MAPELD.find(x => x.id === mid) || { nama: '' };
+  panel('Salin soal ke: ' + tj.nama,
+    '<p class="hl">Pilih mata pelajaran asal (boleh dari kelas lain milik Bapak/Ibu). Soal disalin ke folder <b>' + esc(tj.nama) + '</b>, aslinya tidak berubah. Gambar dan audio ikut tersalin.</p>' +
+    '<label class="fl">Salin dari</label><select class="in s" id="sbSumber" onchange="salinMuat()"><option value="">— pilih mata pelajaran —</option>' +
+    r.kelas.map(k => '<optgroup label="' + esc((k.kelas ? k.kelas + ' · ' : '') + k.judul) + '">' + k.mapel.map(m => '<option value="' + m.id + '"' + (m.n ? '' : ' disabled') + '>' + esc(m.nama) + ' (' + m.n + ' soal)' + (m.id === mid ? ' — folder ini' : '') + '</option>').join('') + '</optgroup>').join('') + '</select>' +
+    '<div id="sbDaftar"></div><div id="pnMsg" class="pm"></div>', 'soalBaruDi(\'daftar\')');
+  window._salinMid = mid;
+}
+async function salinMuat() {
+  const v = $('sbSumber').value; if (!v) { $('sbDaftar').innerHTML = ''; return; }
+  let r; try { r = await api('bank_soal', { dari: v }); } catch (e) { return pesan('Gagal menghubungi server.'); }
+  if (!r.ok) return pesan(r.msg);
+  BANKSOAL = r.soal;
+  $('sbDaftar').innerHTML = '<div class="row2"><button class="tb" type="button" onclick="document.querySelectorAll(\'.sb-ck\').forEach(c=>c.checked=true)">Pilih semua</button><button class="tb" type="button" onclick="document.querySelectorAll(\'.sb-ck\').forEach(c=>c.checked=false)">Kosongkan</button></div>' +
+    r.soal.map(s => '<label class="sl" style="cursor:pointer"><input type="checkbox" class="sb-ck" value="' + s.id + '" checked style="margin-right:8px"><span class="sn">' + s.no + '</span><div class="sb"><div>' + (s.media ? '🎧🖼 ' : '') + esc(s.soal) + '</div><small><i class="jn">' + JN[s.jenis || 'pg'] + '</i></small></div></label>').join('') +
+    '<div class="row2"><button class="tb xls" onclick="salinProses()">Salin soal yang dicentang</button></div>';
+}
+async function salinProses() {
+  const ids = [...document.querySelectorAll('.sb-ck:checked')].map(c => c.value), dari = $('sbSumber').value;
+  if (!ids.length) return pesan('Centang dulu soal yang mau disalin.');
+  try {
+    const r = await api('soal_salin', { mapel: window._salinMid, dari, ids }); if (!r.ok) return pesan(r.msg);
+    SOALD = r.soal; await refreshMapel(); soalUI(window._salinMid); pesan(r.msg, true);
+  } catch (e) { pesan(e.message); }
+}
+
 async function soalBaruDi(mode) {
   const mid = ($('mpTujuan') && $('mpTujuan').value) || MAPEL_TUJUAN; if (!mid) return pesan('Pilih folder mata pelajaran dulu.');
   MAPEL_TUJUAN = mid;
   try { const r = await api('soal_daftar', { mapel: mid }); if (!r.ok) return alert(r.msg); SOALD = r.soal; } catch (e) { return alert(e.message); }
-  if (mode === 'tulis') soalForm(mid); else if (mode === 'impor') imporForm(mid); else soalUI(mid);
+  if (mode === 'tulis') soalForm(mid); else if (mode === 'impor') imporForm(mid); else if (mode === 'salin') salinPanel(mid); else soalUI(mid);
 }
 async function soalPanel(mid) {
   MAPEL_TUJUAN = mid;
@@ -1283,9 +1331,9 @@ async function soalPanel(mid) {
 function soalUI(mid) {
   const m = MAPELD.find(x => x.id === mid) || { nama: '' };
   panel('Soal: ' + m.nama,
-    '<div class="row2"><button class="tb xls" onclick="soalForm(\'' + mid + '\')">+ Tambah soal</button><button class="tb" onclick="imporForm(\'' + mid + '\')">📥 Impor dari berkas Word, PDF, foto</button></div><div id="pnMsg" class="pm"></div>' +
+    '<div class="row2"><button class="tb xls" onclick="soalForm(\'' + mid + '\')">+ Tambah soal</button><button class="tb" onclick="imporForm(\'' + mid + '\')">📥 Impor dari berkas Word, PDF, foto</button><button class="tb" onclick="salinPanel(\'' + mid + '\')">📚 Salin dari mapel lain</button></div><div id="pnMsg" class="pm"></div>' +
     '<p class="hl">' + SOALD.length + ' soal. Siswa tidak pernah melihat kunci jawaban.</p>' +
-    (SOALD.map(s => '<div class="sl"><span class="sn">' + s.no + '</span><div class="sb"><div>' + (s.stimulus ? '<em class="sg">[bacaan]</em> ' : '') + esc(String(s.soal).replace(/\[img:[^\]]*\]/g, '[gambar]').slice(0, 140)) + '</div><small><i class="jn">' + JN[s.jenis || 'pg'] + '</i> · Kunci: <b>' + esc(kunciTampil(s)) + '</b></small></div>' +
+    (SOALD.map(s => '<div class="sl"><span class="sn">' + s.no + '</span><div class="sb"><div>' + (s.stimulus ? '<em class="sg">[bacaan]</em> ' : '') + esc(String(s.soal).replace(/\[(?:img|aud):[^\]]*\]/g, m => m[1] === 'a' ? '[🎧 audio]' : '[gambar]').slice(0, 140)) + '</div><small><i class="jn">' + JN[s.jenis || 'pg'] + '</i> · Kunci: <b>' + esc(kunciTampil(s)) + '</b></small></div>' +
       '<div class="sa"><button class="tb" onclick="soalForm(\'' + mid + '\',' + s.id + ')">Ubah</button><button class="tb" onclick="soalHapus(\'' + mid + '\',' + s.id + ')">Hapus</button></div></div>').join('') || '<div class="kosong">Belum ada soal.</div>'),
     'mapelUI()');
 }
@@ -1306,6 +1354,9 @@ function soalForm(mid, sid) {
     '<label class="fl">Pedoman penilaian / jawaban yang diharapkan (hanya terlihat oleh guru)</label><textarea class="in s" id="qPed" rows="3" placeholder="Contoh: penguapan, pembentukan awan, hujan">' + esc(j === 'ur' ? kj : '') + '</textarea>' +
     '<p class="hl">Jawaban siswa dinilai guru lewat tombol Nilai uraian di rekap. Nilai akhir = (jumlah benar + skor uraian dibagi skor maksimalnya) dibagi jumlah soal × 100.</p></div>' +
     '<div class="row2"><button class="tb" type="button" onclick="$(\'qFile\').click()">🖼 Sisipkan gambar dari HP/komputer</button><input type="file" id="qFile" accept="image/*" class="hidden" onchange="unggahGambar(this)"></div><div id="qThumb"></div>' +
+    '<div class="row2"><label class="fl" style="margin:0;align-self:center">Audio:</label><select class="in s" id="qBatas" style="max-width:200px"><option value="0">Boleh diputar berulang</option><option value="1">Diputar 1 kali</option><option value="2" selected>Diputar 2 kali</option><option value="3">Diputar 3 kali</option></select></div>' +
+    '<div class="row2"><button class="tb" type="button" onclick="$(\'qAud\').click()">🎧 Sisipkan audio (MP3, M4A)</button><button class="tb" type="button" id="qRekBtn" onclick="rekamSuara()">🎙 Rekam suara</button><input type="file" id="qAud" accept="audio/*" class="hidden" onchange="unggahAudio(this)"></div><div id="qRek"></div>' +
+    '<p class="hl">Audio untuk soal mendengarkan (misalnya Bahasa Indonesia atau bahasa daerah). Klik dulu kolom tempat audio (biasanya kolom bacaan), lalu sisipkan atau rekam sendiri. Maksimal sekitar 1 menit per audio. Siswa memutar audio sesuai batas yang dipilih.</p>' +
     '<p class="hl">Klik dulu kolom tempat gambar (bacaan, pertanyaan, atau salah satu pilihan), lalu tekan Sisipkan gambar. Gambar otomatis diperkecil. Alamat gambar dari internet juga bisa: tulis <b>[img:https://...]</b>.</p>' +
     '<p class="hl">Semua soal pilihan berbobot sama. Nilai = jumlah benar dibagi jumlah soal × 100.</p>' +
     '<div id="pnMsg" class="pm"></div><div class="row2"><button class="tb xls" onclick="soalSimpan(\'' + mid + '\',' + (sid || 'null') + ')">Simpan soal</button></div>', 'soalUI(\'' + mid + '\')');
@@ -1438,6 +1489,40 @@ function perkecil(file, maks) {
     im.onerror = () => { URL.revokeObjectURL(u); no(new Error('Gambar tidak dapat dibaca.')); };
     im.src = u;
   });
+}
+
+function sisipTag(tag) {
+  const el = $(FOKUS) || $('qSoal'), a = el.selectionStart == null ? el.value.length : el.selectionStart;
+  el.value = el.value.slice(0, a) + (a && el.value[a - 1] !== '\n' ? ' ' : '') + tag + ' ' + el.value.slice(a);
+}
+const blobB64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('Berkas tidak dapat dibaca.')); r.readAsDataURL(b); });
+async function kirimAudio(blob, mime) {
+  if (blob.size > 650000) return pesan('Audio terlalu besar (' + Math.round(blob.size / 1000) + ' KB). Maksimal sekitar 650 KB atau 1 menit. Pendekkan atau kecilkan audionya.');
+  pesan('Mengunggah audio…', true);
+  const r = await api('gambar_simpan', { mime, data: await blobB64(blob), batas: $('qBatas') ? $('qBatas').value : 0 });
+  if (!r.ok) return pesan(r.msg);
+  sisipTag(r.tag); $('qThumb').innerHTML += '<audio controls src="' + URL.createObjectURL(blob) + '" style="max-width:100%;margin:6px 0;display:block"></audio>';
+  pesan('Audio disisipkan ke kolom yang dipilih.', true);
+}
+async function unggahAudio(inp) {
+  const f = inp.files && inp.files[0]; inp.value = ''; if (!f) return;
+  let m = f.type || ''; if (!m) { const e = (f.name.split('.').pop() || '').toLowerCase(); m = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', wav: 'audio/wav', webm: 'audio/webm' }[e] || ''; }
+  try { await kirimAudio(f, m); } catch (e) { pesan(e.message); }
+}
+let REK = null;
+async function rekamSuara() {
+  if (REK) { REK.rec.stop(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) return pesan('Perangkat ini belum bisa merekam di aplikasi. Rekam dengan aplikasi perekam HP, lalu pakai Sisipkan audio.');
+  let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return pesan('Izin mikrofon ditolak. Izinkan mikrofon di pengaturan peramban.'); }
+  const rec = new MediaRecorder(st, { audioBitsPerSecond: 32000 }), bag = []; let t0 = Date.now();
+  REK = { rec };
+  rec.ondataavailable = e => { if (e.data && e.data.size) bag.push(e.data); };
+  rec.onstop = async () => {
+    clearInterval(REK.tm); st.getTracks().forEach(t => t.stop()); REK = null; $('qRekBtn').textContent = '🎙 Rekam suara'; $('qRek').innerHTML = '';
+    const mime = (rec.mimeType || 'audio/webm').split(';')[0]; try { await kirimAudio(new Blob(bag, { type: mime }), mime); } catch (e) { pesan(e.message); }
+  };
+  rec.start(); $('qRekBtn').textContent = '⏹ Berhenti & simpan';
+  REK.tm = setInterval(() => { const d = Math.round((Date.now() - t0) / 1000); $('qRek').innerHTML = '<span style="color:#b91c1c">● Merekam ' + d + ' detik</span> (otomatis berhenti pada 75 detik)'; if (d >= 75) rec.stop(); }, 500);
 }
 async function unggahGambar(inp) {
   const f = inp.files && inp.files[0]; inp.value = ''; if (!f) return;
@@ -1643,6 +1728,12 @@ async function cadanganPulih() {
         if (!gambar[key]) { const g = await api('gambar_simpan', { mime: m[1], data: m[2] }); gambar[key] = g.ok ? g.tag : ''; }
         out = out.split(m[0]).join(gambar[key]);
       }
+      const ra = /\[aud:(\d):([^;\]]+);base64,([A-Za-z0-9+\/=]+)\]/g; let ma;
+      while ((ma = ra.exec(t))) {
+        const key = 'a' + ma[1] + ma[3].slice(0, 80) + ma[3].length;
+        if (!gambar[key]) { const g = await api('gambar_simpan', { mime: ma[2], data: ma[3], batas: ma[1] }); gambar[key] = g.ok ? g.tag : ''; }
+        out = out.split(ma[0]).join(gambar[key]);
+      }
       return out;
     };
     for (const mp of d.mapel) {
@@ -1833,7 +1924,7 @@ async function nilaiUraian(id) {
   panel('Nilai uraian: ' + r.nama,
     '<p class="hl">' + esc(r.mapel) + ' · nilai sekarang <b>' + r.nilai + '</b>. Isi skor tiap jawaban, lalu Simpan. Kosongkan kotak skor jika belum ingin menilai.</p>' +
     r.butir.map(b => '<div class="mp"><div class="mh"><b>Soal ' + b.no + '</b><small>skor maksimal ' + b.maks + '</small></div>' +
-      '<div style="margin:6px 0">' + esc(String(b.soal || '').replace(/\[img:[^\]]*\]/g, '[gambar]')) + '</div>' +
+      '<div style="margin:6px 0">' + esc(String(b.soal || '').replace(/\[(?:img|aud):[^\]]*\]/g, m => m[1] === 'a' ? '[🎧 audio]' : '[gambar]')) + '</div>' +
       '<div class="nt" style="white-space:pre-wrap;margin:6px 0"><b>Jawaban siswa:</b><br>' + (b.jawaban ? esc(b.jawaban) : '<i>(kosong)</i>') + '</div>' +
       (b.pedoman ? '<div class="nt" style="margin:6px 0;color:var(--teal-d)">🔑 Pedoman: ' + esc(b.pedoman) + '</div>' : '') +
       '<label class="fl">Skor (0 sampai ' + b.maks + ')</label><input class="in s ur-skor" data-id="' + esc(b.id) + '" type="number" min="0" max="' + b.maks + '" step="0.5" style="max-width:140px" value="' + (b.skor == null ? '' : b.skor) + '"></div>').join('') +
