@@ -645,6 +645,7 @@ tbody tr:hover{background:#faf5ea}
       <button class="tb" onclick="salinLink()">🔗 Salin link siswa</button>
       <button class="tb" onclick="expKartu()">🪪 Kartu token kosong (PDF)</button>
       <button class="tb" onclick="kartuPeserta()">🎫 Kartu peserta per siswa (PDF)</button>
+      <button class="tb" onclick="raporCetak()">🧾 Rapor siswa (cetak / PDF)</button>
       <button class="tb" onclick="remedial()">🔁 Buka remedial manual</button>
       <button class="tb" onclick="muatAnalisis()">📊 Analisis soal</button>
       <button class="tb pdf" onclick="expPDF()">Unduh PDF</button>
@@ -653,7 +654,7 @@ tbody tr:hover{background:#faf5ea}
     </div>
     <div id="aAnalisis"></div>
     <div class="tbl"><table>
-      <thead id="aHead"><tr><th>No</th><th>Nama</th><th>Mapel</th><th>Token</th><th>Benar</th><th>Salah</th><th>Nilai</th><th>Status (KKM)</th><th>Pel. Tab</th><th>Waktu</th><th>Catatan</th></tr></thead>
+      <thead id="aHead"><tr><th>No</th><th>Nama</th><th>Mapel</th><th>Token</th><th>Benar</th><th>Salah</th><th>Nilai</th><th>Status (KKM)</th><th>Pel. Tab</th><th>Durasi</th><th>Waktu</th><th>Catatan</th></tr></thead>
       <tbody id="aBody"></tbody>
     </table></div>
     <div class="rst">
@@ -820,6 +821,7 @@ async function masuk() {
   const b = $('btnMasuk'); b.disabled = true; b.textContent = 'Memeriksa...';
   try {
     const r = await api('login', { nama, token });
+    if (!r.ok && r.bahas) { b.disabled = false; b.textContent = 'Mulai mengerjakan'; return lihatBahas(nama, token); }
     if (!r.ok) throw new Error(r.msg);
     NAMA = r.nama; TOKEN = r.token; MAPEL = r.mapel || '';
     const q = await api('soal', { token: TOKEN });
@@ -827,6 +829,34 @@ async function masuk() {
     SOAL = q.soal; mulai(r.sisa, q.draf);
   } catch (e) { err('eSiswa', e.message || 'Gagal masuk.'); }
   b.disabled = false; b.textContent = 'Mulai mengerjakan';
+}
+
+/* ---------- Pembahasan (siswa yang sudah selesai, hanya bila guru membukanya) ---------- */
+async function lihatBahas(nama, token) {
+  try {
+    const r = await api('bahas', { nama, token });
+    if (!r.ok) return err('eSiswa', r.msg || 'Pembahasan tidak tersedia.');
+    const L = 'ABCDE', ya = r.butir.filter(x => x.benar === true).length;
+    const kartu = x => {
+      const pil = x.jenis === 'pg' || x.jenis === 'bs' || x.jenis === 'pj';
+      const tanda = x.jenis === 'ur' ? (x.skor == null ? '⏳ Menunggu nilai guru' : 'Skor ' + x.skor + ' dari ' + x.maks) : x.benar ? '✓ Benar' : (x.jawab ? '✗ Kurang tepat' : '✗ Tidak dijawab');
+      const warna = x.jenis === 'ur' ? 'var(--muted)' : x.benar ? 'var(--teal)' : '#b91c1c';
+      let isi = '';
+      if (pil) isi = x.opsi.map((o, i) => o === '' ? '' : '<div class="bh-op' + (String(x.kunci).indexOf(L[i]) > -1 ? ' k' : '') + (String(x.jawab).indexOf(L[i]) > -1 ? ' j' : '') + '"><b>' + L[i] + '</b><span>' + rich(o, false) + '</span>' +
+        (String(x.kunci).indexOf(L[i]) > -1 ? '<i>kunci</i>' : '') + (String(x.jawab).indexOf(L[i]) > -1 ? '<i>jawabanmu</i>' : '') + '</div>').join('');
+      else isi = '<div class="bh-op ' + (x.benar ? 'k' : x.jenis === 'ur' ? 'n' : 'j') + '"><b>Jawabanmu</b><span>' + (x.jawab ? esc(x.jawab) : '<i>kosong</i>') + '</span></div>' + (x.jenis === 'ur' ? (x.kunci ? '<div class="bh-op k"><b>Pedoman</b><span>' + esc(x.kunci) + '</span></div>' : '') : '<div class="bh-op k"><b>Jawaban benar</b><span>' + esc(x.kunci) + '</span></div>');
+      return '<div class="bh-k"><div class="bh-h"><b>Soal ' + x.no + '</b><span style="color:' + warna + '">' + tanda + '</span></div>' +
+        (x.stimulus ? '<div class="stim-text" style="margin-bottom:8px">' + rich(x.stimulus) + '</div>' : '') + '<div style="margin-bottom:8px">' + rich(x.soal) + '</div>' + isi +
+        (x.bahas ? '<div class="bh-b">💡 <b>Pembahasan:</b> ' + rich(x.bahas) + '</div>' : '') + '</div>';
+    };
+    const div = document.createElement('div'); div.id = 'bahasOv';
+    div.innerHTML = '<style>#bahasOv{position:fixed;inset:0;z-index:80;background:var(--bg,#f6f1e7);overflow:auto;padding:16px}#bahasOv .wrap{max-width:720px;margin:0 auto}.bh-k{background:#fff;border:1px solid #e5dccb;border-radius:16px;padding:14px;margin:12px 0}.bh-h{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:14px}' +
+      '.bh-op{display:flex;gap:8px;align-items:flex-start;padding:7px 10px;border-radius:10px;border:1px solid #eee4d3;margin:5px 0;font-size:15px}.bh-op b{min-width:20px}.bh-op span{flex:1}.bh-op i{font-size:11px;font-style:normal;background:#efe8da;border-radius:8px;padding:1px 7px;align-self:center}' +
+      '.bh-op.n{background:#f4f1ea}.bh-op.k{background:#e6f4ef;border-color:#7cc4b0}.bh-op.j:not(.k){background:#fdeaea;border-color:#e5a0a0}.bh-b{margin-top:10px;padding:10px;border-radius:12px;background:#fff7e0;font-size:14px}</style><div class="wrap">' +
+      '<h2 class="serif" style="font-size:26px;margin:8px 0">Pembahasan ' + esc(r.mapel) + '</h2><p style="color:var(--muted)">' + esc(r.nama) + ' · ' + ya + ' dari ' + r.butir.length + ' soal benar</p>' +
+      r.butir.map(kartu).join('') + '<div class="row"><button style="background:var(--teal);color:#fff;width:100%" onclick="location.reload()">Tutup</button></div><p style="text-align:center;color:var(--muted);font-size:12px;margin:14px 0">Design by Akhmad Fitra Harry, S.Pd</p></div>';
+    document.body.appendChild(div);
+  } catch (e) { err('eSiswa', e.message || 'Pembahasan tidak dapat dimuat.'); }
 }
 
 function mulai(sisa, draf) {
@@ -1270,7 +1300,7 @@ function mapelUI() {
     (MAPELD.map(m => '<details class="mp folder" ' + (MAPEL_BUKA[m.id] ? 'open' : '') + ' ontoggle="MAPEL_BUKA[\'' + m.id + '\']=this.open"><summary class="mh"><b>📁 ' + esc(m.nama) + '</b><span class="st ' + (statusCls[m.status] || '') + '">' + esc(m.status) + '</span></summary>' +
       '<small>' + m.jumlahSoal + ' soal' + (m.soalUjian !== m.jumlahSoal ? ' (' + m.soalUjian + ' dipakai ujian)' : '') + ' · ' + m.jumlahToken + ' token · ' + m.durasi + ' menit<br>' + (m.bukaTeks ? 'Buka ' + esc(m.bukaTeks) : 'Buka: kapan saja') + ' · ' + (m.tutupTeks ? 'Tutup ' + esc(m.tutupTeks) : 'Tutup: tidak dibatasi') + '</small>' +
       '<div style="margin:8px 0">' + (m.folder || []).map(f => '<div class="subf" onclick="soalPanel(\'' + m.id + '\',\'' + f.id + '\')"><span>📂 ' + esc(f.nama) + ' <small>· ' + f.n + ' soal' + (f.aktif ? '' : ' · tidak dipakai ujian') + '</small></span><small>Buka ›</small></div>').join('') + '<div class="subf" onclick="folderBaru(\'' + m.id + '\')" style="border-style:dashed;color:var(--teal-d)"><span>＋ Folder baru</span></div></div>' +
-      '<div class="row2"><button class="tb xls" onclick="soalPanel(\'' + m.id + '\')">✏ Soal</button><button class="tb" onclick="pratinjau(\'' + m.id + '\')">👁 Coba soal</button><button class="tb" onclick="jadwalForm(\'' + m.id + '\')">🗓 Jadwal &amp; nama</button></div>' +
+      '<div class="row2"><button class="tb xls" onclick="soalPanel(\'' + m.id + '\')">✏ Soal</button><button class="tb" onclick="pratinjau(\'' + m.id + '\')">👁 Coba soal</button><button class="tb" onclick="jadwalForm(\'' + m.id + '\')">🗓 Jadwal &amp; nama</button><button class="tb' + (m.bahasBuka ? ' xls' : '') + '" onclick="bahasToggle(\'' + m.id + '\',' + (!m.bahasBuka) + ')">' + (m.bahasBuka ? '💡 Pembahasan: DIBUKA (tutup)' : '💡 Buka pembahasan') + '</button></div>' +
       '<div class="row2"><button class="tb" onclick="tokenBuat(\'' + m.id + '\')">🎟 Buat token</button><button class="tb xls" onclick="expKartu(MAPELD.find(x => x.id === \'' + m.id + '\').nama)">🖨 Cetak token</button><button class="tb" onclick="kartuPeserta(MAPELD.find(x => x.id === \'' + m.id + '\').nama)">🎫 Kartu per siswa</button><button class="tb" onclick="mapelHapus(\'' + m.id + '\')">🗑</button></div></details>').join('') ||
       '<div class="kosong">Belum ada mata pelajaran.</div>'));
   isiFolderTujuan();
@@ -1280,6 +1310,10 @@ async function mapelBaru() {
   try { const r = await api('mapel_simpan', { nama: n }); if (!r.ok) return pesan(r.msg); MAPELD = r.mapel; mapelUI(); muatHasil(); } catch (e) { pesan(e.message); }
 }
 const keLokal = iso => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; const p = n => ('0' + n).slice(-2); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+async function bahasToggle(id, buka) {
+  if (buka && !confirm('Buka pembahasan untuk mapel ini?\n\nSiswa yang sudah selesai dapat melihat kunci jawaban dan penjelasan dengan memasukkan nama dan tokennya lagi. Sebaiknya dibuka setelah SEMUA siswa selesai mengerjakan.')) return;
+  try { const r = await api('mapel_simpan', { mapel: id, bahasBuka: buka }); if (!r.ok) return alert(r.msg); MAPELD = r.mapel; mapelUI(); } catch (e) { alert(e.message); }
+}
 function jadwalForm(id) {
   const m = MAPELD.find(x => x.id === id); if (!m) return;
   panel('Jadwal: ' + m.nama,
@@ -1405,7 +1439,7 @@ async function soalPindah(mid, id, fid) {
   try { const r = await api('soal_pindah', { mapel: mid, ids: [id], folder: fid }); if (!r.ok) return pesan(r.msg); setSoal(r); await refreshMapel(); soalUI(mid); pesan('Soal dipindahkan.', true); } catch (e) { pesan(e.message); }
 }
 function soalForm(mid, sid) {
-  const s = sid ? SOALD.find(x => x.id === sid) : { stimulus: '', soal: '', opsi: ['', '', '', ''], kunci: 'A', jenis: JENIS_AKHIR };
+  const s = sid ? SOALD.find(x => x.id === sid) : { stimulus: '', soal: '', opsi: ['', '', '', ''], kunci: 'A', jenis: JENIS_AKHIR, bahas: '' };
   const j = s.jenis || 'pg', kj = String(s.kunci || '');
   const n = (s.opsi && s.opsi.length >= 3) ? s.opsi.length : 4;
   const baris = [0, 1, 2, 3, 4].map(i => '<div class="op" id="qop' + i + '"' + (i >= n ? ' style="display:none"' : '') + '><label class="rk"><input class="kr" type="radio" name="qk" value="' + 'ABCDE'[i] + '"' + (j === 'pg' && kj === 'ABCDE'[i] ? ' checked' : '') + '><input class="kc" type="checkbox" name="qkj" value="' + 'ABCDE'[i] + '"' + (j === 'pj' && kj.indexOf('ABCDE'[i]) > -1 ? ' checked' : '') + '><b>' + 'ABCDE'[i] + '</b></label><input class="in s" id="qo' + i + '" value="' + esc((s.opsi || [])[i] || '') + '" placeholder="Pilihan ' + 'ABCDE'[i] + '"></div>').join('');
@@ -1421,6 +1455,7 @@ function soalForm(mid, sid) {
     '<div id="qUR" style="display:none"><label class="fl">Skor maksimal soal ini (1 sampai 100)</label><input class="in s" id="qMaks" type="number" min="1" max="100" style="max-width:140px" value="' + esc(j === 'ur' ? (s.bobot || 10) : 10) + '">' +
     '<label class="fl">Pedoman penilaian / jawaban yang diharapkan (hanya terlihat oleh guru)</label><textarea class="in s" id="qPed" rows="3" placeholder="Contoh: penguapan, pembentukan awan, hujan">' + esc(j === 'ur' ? kj : '') + '</textarea>' +
     '<p class="hl">Jawaban siswa dinilai guru lewat tombol Nilai uraian di rekap. Nilai akhir = (jumlah benar + skor uraian dibagi skor maksimalnya) dibagi jumlah soal × 100.</p></div>' +
+    '<label class="fl">Pembahasan (opsional; tampil ke siswa hanya setelah guru membuka pembahasan)</label><textarea class="in s" id="qBhs" rows="3" maxlength="2000" placeholder="Contoh: 2 + 2 = 4, jadi jawabannya B.">' + esc(s.bahas || '') + '</textarea>' +
     '<div class="row2"><button class="tb" type="button" onclick="$(\'qFile\').click()">🖼 Sisipkan gambar dari HP/komputer</button><input type="file" id="qFile" accept="image/*" class="hidden" onchange="unggahGambar(this)"></div><div id="qThumb"></div>' +
     '<div class="row2"><label class="fl" style="margin:0;align-self:center">Audio:</label><select class="in s" id="qBatas" style="max-width:200px"><option value="0">Boleh diputar berulang</option><option value="1">Diputar 1 kali</option><option value="2" selected>Diputar 2 kali</option><option value="3">Diputar 3 kali</option></select></div>' +
     '<div class="row2"><button class="tb" type="button" onclick="$(\'qAud\').click()">🎧 Sisipkan audio (MP3, M4A)</button><button class="tb" type="button" id="qRekBtn" onclick="rekamSuara()">🎙 Rekam suara</button><input type="file" id="qAud" accept="audio/*" class="hidden" onchange="unggahAudio(this)"></div><div id="qRek"></div>' +
@@ -1447,7 +1482,7 @@ function ubahJmlPilihan() {
   document.querySelectorAll('input[name=qkj]').forEach(c => { if ('ABCDE'.indexOf(c.value) >= n) c.checked = false; });
 }
 async function soalSimpan(mid, sid) {
-  const j = val('qJenis'), x = { jenis: j, stimulus: val('qStim'), soal: val('qSoal'), opsi: [], kunci: '', folder: val('qFolder') || 'root' };
+  const j = val('qJenis'), x = { jenis: j, stimulus: val('qStim'), soal: val('qSoal'), opsi: [], kunci: '', folder: val('qFolder') || 'root', bahas: val('qBhs') };
   if (j === 'bs') { const k = document.querySelector('input[name=qbs]:checked'); x.kunci = k ? k.value : ''; if (!x.kunci) return pesan('Pilih jawabannya: Benar atau Salah.'); }
   else if (j === 'ur') { x.kunci = val('qPed').trim(); x.bobot = Math.max(1, Math.min(100, +val('qMaks') || 10)); }
   else if (j === 'is') x.kunci = val('qIsi').split('\n').map(t => t.trim()).filter(Boolean).join('|');
@@ -1829,7 +1864,7 @@ async function cadanganPulih() {
 async function muatHasil() {
   const r = await api('hasil', {});
   if (!r.ok) { alert(r.msg); return; }
-  HASIL = r.hasil; window._mengerjakan = r.mengerjakan; window._kkm = r.kkm || {}; window._kkmDef = r.kkmDef == null ? 70 : r.kkmDef; window._mapelList = r.mapelList || []; window._siswaList = r.siswa || []; isiMapel(r.mapelList); jadwalUI(r.jadwal, r.otomatis); tabel(); muatPantau();
+  HASIL = r.hasil; window._mengerjakan = r.mengerjakan; window._kkm = r.kkm || {}; window._kkmDef = r.kkmDef == null ? 70 : r.kkmDef; window._mapelList = r.mapelList || []; window._durasi = {}; (r.jadwal || []).forEach(j => { window._durasi[j.mapel] = j.durasi; }); window._siswaList = r.siswa || []; isiMapel(r.mapelList); jadwalUI(r.jadwal, r.otomatis); tabel(); muatPantau();
 }
 
 /* ---------- Analisis soal ---------- */
@@ -1948,8 +1983,8 @@ function tabel() {
   $('aHead').innerHTML = window.HEAD_SEMUA;
   $('aBody').innerHTML = rows.map((x, i) =>
     '<tr><td>' + (i + 1) + '</td><td>' + esc(x.nama) + '</td><td>' + esc(x.mapel) + '</td><td>' + esc(x.token) + '</td><td>' + x.benar + '</td><td>' + x.salah +
-    '</td><td class="nl">' + x.nilai + '</td><td>' + (function () { const st = statusDari(x); return '<span class="bd' + (st === 'Tuntas' ? '' : ' w') + '">' + st + '</span>' + (x.ur ? ' <button class="tb" onclick="nilaiUraian(' + x.id + ')">✎ Nilai uraian</button>' : ''); })() + '</td><td>' + x.pel + '</td><td>' + esc(x.waktu) + '</td><td class="cat">' + esc(x.catatan || '') + '</td></tr>').join('') ||
-    '<tr><td colspan="11" style="text-align:center;color:var(--muted)">Belum ada data</td></tr>';
+    '</td><td class="nl">' + x.nilai + '</td><td>' + (function () { const st = statusDari(x); return '<span class="bd' + (st === 'Tuntas' ? '' : ' w') + '">' + st + '</span>' + (x.ur ? ' <button class="tb" onclick="nilaiUraian(' + x.id + ')">✎ Nilai uraian</button>' : ''); })() + '</td><td>' + (x.pel ? '<span class="bd w">' + x.pel + '</span>' : 0) + '</td><td>' + (x.dur == null ? '–' : x.dur + ' mnt') + '</td><td>' + esc(x.waktu) + '</td><td class="cat">' + esc(catatanLengkap(x)) + '</td></tr>').join('') ||
+    '<tr><td colspan="12" style="text-align:center;color:var(--muted)">Belum ada data</td></tr>';
 }
 
 function linkSiswa() { return linkKelas(KELAS_DATA ? KELAS_DATA.kode : KODE_KELAS); }
@@ -2095,16 +2130,45 @@ function dataMapel() {
       tuntas: tun, rem, pct: ada.length ? Math.round(tun / ada.length * 100) + '%' : '-' };
   });
 }
+// Rapor: satu halaman per siswa (nilai terakhir tiap mapel). Memakai kotak pencarian: kosong = semua siswa, isi nama = siswa itu saja.
+function raporCetak(satu) {
+  const mp = terakhirPer(), mapels = window._mapelList || [], nama = {};
+  (window._siswaList || []).forEach(n => { nama[String(n).toLowerCase()] = n; });
+  HASIL.forEach(x => { const k = String(x.nama).toLowerCase(); if (!nama[k]) nama[k] = x.nama; });
+  const q = $('aCari').value.trim().toLowerCase();
+  let daftar = Object.keys(nama).filter(k => satu ? k === String(satu).toLowerCase() : k.indexOf(q) > -1).sort((a, b) => String(nama[a]).localeCompare(String(nama[b]), 'id'));
+  if (!daftar.length) return alert('Belum ada siswa atau nilai untuk dicetak.');
+  const kd = KELAS_DATA || {}, tgl = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  const logo = kd.logo && /^(data:image\/|https:\/\/)/.test(kd.logo) ? '<img src="' + esc(kd.logo) + '" style="height:64px;width:64px;object-fit:contain">' : '';
+  const hal = daftar.map(k => {
+    const sel = mapels.map(m => ({ m, c: mp[k + '|' + m] })), ada = sel.filter(s => s.c && !(s.c.akhir.menunggu > 0));
+    const rata = ada.length ? r2(ada.reduce((a, s) => a + Number(s.c.akhir.nilai), 0) / ada.length) : null;
+    return '<section><div class="kop">' + logo + '<div><b>' + esc(kd.sekolah || CFG.sekolah || '') + '</b><br>' + esc(kd.judul || CFG.judul || '') + '<br>' + esc(kd.kelas || CFG.kelas || '') + '</div></div><h2>LAPORAN HASIL ULANGAN</h2>' +
+      '<p>Nama siswa: <b>' + esc(nama[k]) + '</b></p><table><tr><th>No</th><th>Mata pelajaran</th><th>Nilai</th><th>KKM</th><th>Keterangan</th></tr>' +
+      sel.map((s, i) => '<tr><td>' + (i + 1) + '</td><td style="text-align:left">' + esc(s.m) + '</td><td><b>' + (!s.c ? '–' : s.c.akhir.menunggu > 0 ? 'menunggu' : s.c.akhir.nilai) + '</b></td><td>' + kkmDari(s.m) + '</td><td>' +
+        (!s.c ? 'Belum mengerjakan' : s.c.akhir.menunggu > 0 ? 'Menunggu penilaian uraian' : statusDari(s.c.akhir) + (s.c.n > 1 ? ' (remedial ke-' + (s.c.n - 1) + ')' : '')) + '</td></tr>').join('') +
+      '</table><p>Rata-rata: <b>' + (rata == null ? '–' : rata) + '</b> &nbsp; Tuntas: <b>' + ada.filter(s => statusDari(s.c.akhir) === 'Tuntas').length + '</b> &nbsp; Remedial: <b>' + ada.filter(s => statusDari(s.c.akhir) === 'Remedial').length + '</b></p>' +
+      '<p>Catatan guru:<br><span class="gr"></span><span class="gr"></span></p><div class="ttd"><div>Orang tua / wali<br><br><br>(................................)</div><div>' + esc(tgl) + '<br>Guru kelas<br><br><br><u>' + esc((GURU && GURU.nama) || '................') + '</u></div></div>' +
+      '<footer>Design by Akhmad Fitra Harry, S.Pd</footer></section>';
+  }).join('');
+  const w = window.open('', '_blank');
+  if (!w) return alert('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.');
+  w.document.write('<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Rapor ' + esc(kd.kelas || '') + '</title><style>@page{size:A4;margin:16mm}body{font-family:Arial,sans-serif;font-size:14px;color:#111}' +
+    'section{page-break-after:always;min-height:240mm;position:relative}section:last-child{page-break-after:auto}.kop{display:flex;gap:14px;align-items:center;border-bottom:3px double #333;padding-bottom:10px;margin-bottom:14px;line-height:1.5}h2{text-align:center;margin:12px 0}' +
+    'table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #444;padding:7px;text-align:center}th{background:#e8e8e8}.gr{display:block;border-bottom:1px dotted #777;height:24px}.ttd{display:flex;justify-content:space-between;margin-top:30px}footer{position:absolute;bottom:0;width:100%;text-align:center;font-size:11px;color:#777}' +
+    '.top{padding:10px;background:#ffe9a8;text-align:center}@media print{.top{display:none}}</style></head><body><div class="top">Tekan <b>Cetak</b> lalu pilih "Simpan sebagai PDF" bila ingin berkas PDF. <button onclick="print()">Cetak</button></div>' + hal + '</body></html>');
+  w.document.close();
+}
 function tampilRekap() {
   if (TAMPIL === 'siswa') {
-    const d = dataSiswa();
-    $('aHead').innerHTML = '<tr><th>No</th><th>Nama</th>' + d.mapels.map(x => '<th>' + esc(x) + '<br><small>KKM ' + kkmDari(x) + '</small></th>').join('') + '<th>Rata-rata</th><th>Tuntas</th><th>Remedial</th></tr>';
+    const d = dataSiswa(); window._rn = d.baris.map(b => b.nama);
+    $('aHead').innerHTML = '<tr><th>No</th><th>Nama</th>' + d.mapels.map(x => '<th>' + esc(x) + '<br><small>KKM ' + kkmDari(x) + '</small></th>').join('') + '<th>Rata-rata</th><th>Tuntas</th><th>Remedial</th><th>Rapor</th></tr>';
     $('aBody').innerHTML = d.baris.map((b, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(b.nama) + '</td>' + b.sel.map(c => {
       if (!c) return '<td style="color:var(--muted)">–</td>';
       const st = statusDari(c.akhir), tip = 'Percobaan ' + c.n + (c.n > 1 ? ': pertama ' + c.awal.nilai + ', terakhir ' + c.akhir.nilai : '');
       return '<td class="nl" title="' + esc(tip) + '"' + (st === 'Remedial' ? ' style="color:#b91c1c"' : '') + '>' + (c.akhir.menunggu > 0 ? '…' : c.akhir.nilai) + (c.n > 1 ? ' <small>↻' + c.n + '</small>' : '') + '</td>';
-    }).join('') + '<td class="nl">' + (b.rata == null ? '–' : b.rata) + '</td><td>' + b.tuntas + '</td><td>' + (b.rem ? '<span class="bd w">' + b.rem + '</span>' : 0) + '</td></tr>').join('') ||
-      '<tr><td colspan="' + (d.mapels.length + 5) + '" style="text-align:center;color:var(--muted)">Belum ada data</td></tr>';
+    }).join('') + '<td class="nl">' + (b.rata == null ? '–' : b.rata) + '</td><td>' + b.tuntas + '</td><td>' + (b.rem ? '<span class="bd w">' + b.rem + '</span>' : 0) + '</td><td><button class="tb" onclick="raporCetak(window._rn[' + i + '])">🧾</button></td></tr>').join('') ||
+      '<tr><td colspan="' + (d.mapels.length + 6) + '" style="text-align:center;color:var(--muted)">Belum ada data</td></tr>';
   } else {
     const d = dataMapel();
     $('aHead').innerHTML = '<tr><th>No</th><th>Mata pelajaran</th><th>KKM</th><th>Peserta</th><th>Belum</th><th>Rata-rata</th><th>Tertinggi</th><th>Terendah</th><th>Tuntas</th><th>Remedial</th><th>% Tuntas</th></tr>';
@@ -2128,8 +2192,16 @@ function namaFile(ext) {
   const t = (CFG.judul || 'Nilai').replace(/[^\w\-]+/g, '_');
   return 'Nilai' + (TAMPIL === 'siswa' ? '_PerSiswa' : TAMPIL === 'mapel' ? '_PerMapel' : '') + '_' + t + '_' + m + '_' + new Date().toISOString().slice(0, 10) + '.' + ext;
 }
-function dataBaris() { return urut().map((x, i) => [i + 1, x.nama, x.kelas || CFG.kelas || '', x.mapel, x.token, x.benar, x.salah, x.nilai, kkmDari(x.mapel), statusDari(x), x.pel, x.waktu, x.catatan || '']); }
-const KOLOM = ['No', 'Nama', 'Kelas', 'Mata Pelajaran', 'Token', 'Benar', 'Salah', 'Nilai', 'KKM', 'Status', 'Pel. Tab', 'Waktu', 'Catatan'];
+// Catatan otomatis untuk guru: pindah tab dan waktu mengerjakan yang tidak wajar (hanya petunjuk, bukan bukti).
+function catatanLengkap(x) {
+  const c = [], mk = KELAS_DATA ? KELAS_DATA.maksPel : 0, d = (window._durasi || {})[x.mapel];
+  if (x.pel > 0) c.push((mk && x.pel >= mk ? '⚠ ' : '') + 'Pindah tab ' + x.pel + '×');
+  if (x.dur != null && d && x.dur < Math.max(2, d * 0.15)) c.push('⚠ Selesai sangat cepat (' + x.dur + ' dari ' + d + ' mnt)');
+  if (x.catatan) c.push(x.catatan);
+  return c.join('; ');
+}
+function dataBaris() { return urut().map((x, i) => [i + 1, x.nama, x.kelas || CFG.kelas || '', x.mapel, x.token, x.benar, x.salah, x.nilai, kkmDari(x.mapel), statusDari(x), x.pel, x.dur == null ? '' : x.dur, x.waktu, catatanLengkap(x)]); }
+const KOLOM = ['No', 'Nama', 'Kelas', 'Mata Pelajaran', 'Token', 'Benar', 'Salah', 'Nilai', 'KKM', 'Status', 'Pel. Tab', 'Durasi (mnt)', 'Waktu', 'Catatan'];
 
 function expPDF() {
   const rows = terfilter(), dt = dataTampil();
@@ -2145,7 +2217,7 @@ function expPDF() {
   doc.autoTable({
     head: [dt.kolom], body: dt.baris, startY: 35, theme: 'grid',
     headStyles: { fillColor: [15, 118, 110] }, styles: { fontSize: dt.kolom.length > 11 ? 8 : 9.5 },
-    columnStyles: TAMPIL !== 'semua' ? { 0: { halign: 'center', cellWidth: 12 } } : { 0: { halign: 'center', cellWidth: 12 }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center', fontStyle: 'bold' }, 8: { halign: 'center' }, 9: { halign: 'center' }, 10: { halign: 'center' }, 12: { cellWidth: 40, fontSize: 8 } },
+    columnStyles: TAMPIL !== 'semua' ? { 0: { halign: 'center', cellWidth: 12 } } : { 0: { halign: 'center', cellWidth: 12 }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center', fontStyle: 'bold' }, 8: { halign: 'center' }, 9: { halign: 'center' }, 10: { halign: 'center' }, 11: { halign: 'center' }, 13: { cellWidth: 40, fontSize: 8 } },
     didDrawPage: () => {
       doc.setFontSize(9); doc.setTextColor(120);
       doc.text('Design by Akhmad Fitra Harry, S.Pd', 14, doc.internal.pageSize.height - 8);
@@ -2158,7 +2230,7 @@ function expXLSX() {
   if (!terfilter().length) return alert('Belum ada data nilai.');
   const lama = TAMPIL; TAMPIL = 'siswa'; const ds = dataTampil(); TAMPIL = 'mapel'; const dm = dataTampil(); TAMPIL = lama;
   const ws = XLSX.utils.aoa_to_sheet([KOLOM].concat(dataBaris()));
-  ws['!cols'] = [{ wch: 5 }, { wch: 28 }, { wch: 18 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 7 }, { wch: 12 }, { wch: 9 }, { wch: 18 }, { wch: 40 }];
+  ws['!cols'] = [{ wch: 5 }, { wch: 28 }, { wch: 18 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 7 }, { wch: 12 }, { wch: 9 }, { wch: 11 }, { wch: 18 }, { wch: 40 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Nilai');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([ds.kolom].concat(ds.baris)), 'Per Siswa');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([dm.kolom].concat(dm.baris)), 'Per Mapel');
