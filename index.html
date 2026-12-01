@@ -616,6 +616,7 @@ tbody tr:hover{background:#faf5ea}
       <button class="tb xls" onclick="kelasForm()">+ Kelas baru</button>
       <button class="tb" onclick="perpanjang()">🔑 Masukkan kode aktivasi / perpanjang</button>
       <button class="tb" onclick="gantiNama()">👤 Ganti nama</button>
+      <button class="tb" onclick="waForm()">🔔 Notifikasi WhatsApp</button>
       <button class="tb" onclick="gantiSandi()">Ganti kata sandi</button>
     </div>
     <div id="gdKelas"></div>
@@ -735,7 +736,7 @@ function zoomImg(el) {
 
 let MAPEL = '', CFG = {}, SOAL = [], JAWAB = {}, RAGU = {}, CUR = 0, TOKEN = '', NAMA = '';
 let END = 0, TIMER = null, PEL = 0, DONE = false, HASIL = [];
-let SV_T = null, SV_HB = null, SV_BUSY = false, SV_KOTOR = false, GAGAL = false;
+let SIG = '', SV_T = null, SV_HB = null, SV_BUSY = false, SV_KOTOR = false, GAGAL = false;
 
 async function api(action, data = {}) {
   if (!SB_URL || !SB_KEY) throw new Error('Aplikasi belum dikonfigurasi: isi SUPABASE_URL dan SUPABASE_KEY pada config.js.');
@@ -828,7 +829,7 @@ async function masuk() {
     NAMA = r.nama; TOKEN = r.token; MAPEL = r.mapel || '';
     const q = await api('soal', { token: TOKEN });
     if (!q.ok || !q.soal.length) throw new Error(q.msg || 'Soal belum tersedia.');
-    SOAL = q.soal; mulai(r.sisa, q.draf);
+    SOAL = q.soal; SIG = q.sig || ''; mulai(r.sisa, q.draf);
   } catch (e) { err('eSiswa', e.message || 'Gagal masuk.'); }
   b.disabled = false; b.textContent = 'Mulai mengerjakan';
 }
@@ -897,6 +898,23 @@ const simpan = () => {
   try { localStorage.setItem(kunciSimpan(), JSON.stringify({ j: JAWAB, r: RAGU, c: CUR, p: PEL })); } catch (e) {}
   if (!DONE) { SV_KOTOR = true; setSt('tunda'); clearTimeout(SV_T); SV_T = setTimeout(kirimDraf, 4000); }
 };
+// Guru memperbaiki soal saat ujian berjalan: ambil teks terbaru tanpa mengganggu jawaban siswa.
+let SINKRON = false;
+async function sinkronSoal() {
+  if (SINKRON || DONE) return; SINKRON = true;
+  try {
+    const q = await api('soal', { token: TOKEN });
+    if (q.ok && q.soal && q.soal.length === SOAL.length) {
+      const lama = JSON.stringify(SOAL[CUR]); SOAL = q.soal; SIG = q.sig || SIG;
+      if (JSON.stringify(SOAL[CUR]) !== lama) {
+        const a = document.activeElement; if (a && a.id === 'isian') { /* jangan ganggu ketikan siswa; tampil saat pindah soal */ } else render();
+        const t = document.createElement('div'); t.textContent = 'Guru memperbarui soal ini'; t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f2a2e;color:#fff;padding:10px 16px;border-radius:14px;font-size:14px;z-index:90';
+        document.body.appendChild(t); setTimeout(() => t.remove(), 3500);
+      }
+    } else if (q.ok && q.soal) { SIG = q.sig || SIG; }
+  } catch (e) {}
+  SINKRON = false;
+}
 function mulaiPemantau() { clearInterval(TIMER); clearInterval(SV_HB); TIMER = setInterval(tick, 500); SV_HB = setInterval(kirimDraf, 30000); }
 function setSt(k) {
   const e = $('svSt'); if (!e) return;
@@ -915,6 +933,7 @@ async function kirimDraf() {
     if (DONE) return;
     if (r.ok && r.selesai) { DONE = true; clearInterval(TIMER); clearInterval(SV_HB); try { localStorage.removeItem(kunciSimpan()); } catch (e) {} return selesaiUI(); }
     if (r.ok) {
+      if (r.sig && SIG && r.sig !== SIG) sinkronSoal();
       if (typeof r.sisa === 'number') END = Date.now() + r.sisa * 1000;
       SV_KOTOR = snap !== JSON.stringify([JAWAB, PEL]);
       if (SV_KOTOR) ulang = 1000; else setSt('ok');
@@ -1164,12 +1183,64 @@ async function keluarGuru() {
   try { localStorage.removeItem('sesi'); } catch (e) {}
   location.href = location.pathname;
 }
-async function lupa() {
+function lupaWA() {
   const em = (($('gEmail') && $('gEmail').value) || '').trim();
   const t = 'Halo, saya lupa kata sandi Aplikasi Ujian Online.\nEmail akun: ' + (em || '(tulis email Anda)') + '\nMohon dibantu mengatur ulang kata sandi. Terima kasih.';
-  dialog('<p>Kata sandi tidak bisa dilihat, tetapi pemilik aplikasi dapat mengatur ulang dengan sandi baru. Tekan tombol WhatsApp di bawah, lalu kirim pesannya.</p>',
-    [{ t: '💬 Kirim WhatsApp ke pemilik', c: 'background:#25d366;color:#073b1e', f: () => window.open('https://wa.me/' + WA_NOMOR + '?text=' + encodeURIComponent(t), '_blank') },
-     { t: 'Tutup', c: 'background:#efe8da' }]);
+  window.open('https://wa.me/' + WA_NOMOR + '?text=' + encodeURIComponent(t), '_blank');
+}
+function lupa() {
+  const em = (($('gEmail') && $('gEmail').value) || '').trim();
+  $('modal').innerHTML = '<div class="ov"><div class="dlg" data-tilt="0.6"><h3 class="serif" style="font-size:22px;margin-bottom:8px">Lupa kata sandi</h3>' +
+    '<p style="font-size:14px;color:var(--muted);margin-bottom:8px">Masukkan email akun. Kami kirim kode 6 angka ke email itu.</p>' +
+    '<input class="in s" id="lpEmail" type="email" placeholder="email@contoh.com" value="' + esc(em) + '"><div id="lpMsg" class="pm"></div>' +
+    '<div class="row"><button style="background:var(--teal);color:#fff" onclick="lupaKirim()">📧 Kirim kode ke email</button>' +
+    '<button style="background:#25d366;color:#073b1e" onclick="lupaWA()">💬 Lewat WhatsApp pemilik</button>' +
+    '<button style="background:#efe8da" onclick="$(\'modal\').innerHTML=\'\'">Tutup</button></div></div></div>';
+}
+async function lupaKirim() {
+  const em = $('lpEmail').value.trim(); if (!em) { $('lpMsg').textContent = 'Isi email dulu.'; return; }
+  $('lpMsg').style.color = 'var(--muted)'; $('lpMsg').textContent = 'Mengirim…';
+  try {
+    const r = await api('lupa_minta', { email: em });
+    if (!r.ok) { $('lpMsg').style.color = 'var(--red)'; $('lpMsg').textContent = r.msg; return; }
+    $('modal').innerHTML = '<div class="ov"><div class="dlg" data-tilt="0.6"><h3 class="serif" style="font-size:22px;margin-bottom:8px">Masukkan kode</h3>' +
+      '<p style="font-size:14px;color:var(--muted);margin-bottom:8px">' + esc(r.msg) + '</p><input type="hidden" id="lpEm2" value="' + esc(em) + '">' +
+      '<input class="in s" id="lpKode" inputmode="numeric" maxlength="6" placeholder="Kode 6 angka" autocomplete="one-time-code">' +
+      '<input class="in s" id="lpBaru" type="password" placeholder="Kata sandi baru (minimal 6 karakter)" style="margin-top:8px"><div id="lpMsg" class="pm"></div>' +
+      '<div class="row"><button style="background:var(--teal);color:#fff" onclick="lupaPakai()">Simpan kata sandi baru</button><button style="background:#efe8da" onclick="$(\'modal\').innerHTML=\'\'">Batal</button></div></div></div>';
+  } catch (e) { $('lpMsg').style.color = 'var(--red)'; $('lpMsg').textContent = e.message || 'Tidak bisa menghubungi server.'; }
+}
+async function lupaPakai() {
+  try {
+    const r = await api('lupa_pakai', { email: $('lpEm2').value, kode: $('lpKode').value.trim(), baru: $('lpBaru').value });
+    if (!r.ok) { $('lpMsg').style.color = 'var(--red)'; $('lpMsg').textContent = r.msg; return; }
+    $('modal').innerHTML = ''; alert(r.msg);
+  } catch (e) { $('lpMsg').style.color = 'var(--red)'; $('lpMsg').textContent = e.message || 'Tidak bisa menghubungi server.'; }
+}
+
+/* ---------- Notifikasi WhatsApp (CallMeBot) ---------- */
+function waForm() {
+  const g = GURU;
+  panel('Notifikasi WhatsApp',
+    '<p style="font-size:14px;color:var(--muted)">Dapatkan pesan WhatsApp otomatis saat siswa selesai mengerjakan. Memakai layanan gratis CallMeBot (khusus pemakaian pribadi), jadi perlu aktivasi satu kali:</p>' +
+    '<ol style="font-size:14px;margin:8px 0 8px 18px;line-height:1.6"><li>Simpan nomor CallMeBot di kontak HP, lalu kirim pesan <b>I allow callmebot to send me messages</b>. Nomor terbaru dan petunjuk resmi ada di <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener" style="color:var(--teal)">callmebot.com</a> (nomor bisa berganti, contoh saat ini +34 621 331 709).</li>' +
+    '<li>Balasan bot berisi <b>kunci (APIKEY)</b>. Salin angkanya ke kolom di bawah. Bila belum membalas dalam 2 menit, coba lagi setelah 24 jam.</li></ol>' +
+    '<label class="fl">Nomor WhatsApp Bapak/Ibu (yang tadi mengirim pesan ke bot)</label><input class="in s" id="waNo" inputmode="tel" placeholder="08xxxxxxxxxx" value="' + esc(g.waNomor || '') + '">' +
+    '<label class="fl">Kunci CallMeBot (APIKEY)' + (g.waAda ? ' - sudah tersimpan, kosongkan bila tidak diganti' : '') + '</label><input class="in s" id="waKey" inputmode="numeric" placeholder="' + (g.waAda ? '••••••' : 'contoh: 123456') + '">' +
+    '<label class="fl">Kirim pesan ketika</label><select class="in s" id="waMode">' +
+    [['mati', 'Mati (tidak ada pesan)'], ['semua', 'Semua token satu mapel selesai (ringkasan nilai)'], ['remedial', 'Ada siswa di bawah KKM'], ['tiap', 'Setiap siswa selesai (bisa banyak pesan)']].map(o => '<option value="' + o[0] + '"' + ((g.waMode || 'mati') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
+    '<p style="font-size:12px;color:var(--muted);margin-top:6px">Pilihan "semua token selesai" baru terkirim setelah semua token mapel itu berstatus Selesai (siswa yang remedial harus mengulang dulu). Hapus token yang tidak dipakai agar pesannya tidak menunggu.</p>' +
+    '<div id="pnMsg" class="pm"></div><div class="row2"><button class="tb xls" onclick="waSimpan()">Simpan</button><button class="tb" onclick="waTes()">Kirim pesan tes</button></div>', 'bukaDasbor(GURU)');
+}
+async function waSimpan(diam) {
+  try {
+    const r = await api('wa_simpan', { nomor: $('waNo').value, key: $('waKey').value, mode: $('waMode').value });
+    if (!r.ok) { pesan(r.msg); return false; } GURU = r; if (!diam) pesan('Pengaturan notifikasi disimpan.', true); return true;
+  } catch (e) { pesan(e.message); return false; }
+}
+async function waTes() {
+  if (!await waSimpan(true)) return;
+  try { const r = await api('wa_tes'); pesan(r.msg, r.ok); } catch (e) { pesan(e.message); }
 }
 
 /* ====================== DASBOR GURU ====================== */
@@ -1585,11 +1656,17 @@ function parseSoal(t, kunciTeks) {
       return;
     }
     if (q.opsi.some(o => !o)) { gal.push(lbl + ': pilihan A sampai ' + 'ABCDE'[jml - 1] + ' harus lengkap'); return; }
-    const hs = [...new Set(huruf.replace(/[^A-E]/g, '').split(''))].sort();
+    // Kunci boleh berbentuk "B", "B. 4", "a. Rumah", "A, C", "BD", atau teks pilihan yang benar ("Rumah").
+    let hs = [];
+    const t0 = raw.trim(), mk = t0.match(/^([A-Ea-e](?:\s*(?:,|&|dan)\s*[A-Ea-e])*)(?=\s*[.):\-]|\s|$)/i);
+    if (/^[A-Ea-e]{1,5}$/.test(t0)) hs = t0.toUpperCase().split('');
+    else if (mk) hs = mk[1].toUpperCase().replace(/[^A-E]/g, '').split('');
+    else { const ix = q.opsi.findIndex(o => o && o.trim().toLowerCase() === t0.toLowerCase()); if (ix > -1) hs = ['ABCDE'[ix]]; else hs = huruf.replace(/[^A-E]/g, '').split(''); }
+    hs = [...new Set(hs)].sort();
     if (!hs.length) { gal.push(lbl + ': kunci jawaban belum ada'); return; }
     if (hs.some(h => 'ABCDE'.indexOf(h) >= jml)) { gal.push(lbl + ': kunci di luar pilihan yang ada'); return; }
     if (hs.length > 1 || jml === 5) { q.jenis = 'pj'; q.kunci = hs.join(''); if (jml < 3) gal.push(lbl + ': pilihan jamak butuh 3 sampai 5 pilihan'); }
-    else { q.jenis = 'pg'; q.kunci = hs[0]; if (jml < 3 || jml > 4) gal.push(lbl + ': pilihan ganda harus 3 atau 4 pilihan'); }
+    else { q.jenis = 'pg'; q.kunci = hs[0]; if (jml < 3 || jml > 4) gal.push(lbl + ': pilihan ganda harus 3 atau 4 pilihan (sekarang ' + jml + '). Tambahkan pilihan, atau ubah jadi soal Benar/Salah.'); }
   });
   return { soal: out, galat: gal };
 }
