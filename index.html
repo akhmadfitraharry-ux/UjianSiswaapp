@@ -786,7 +786,7 @@ async function muatConfig() {
     document.title = CFG.judul || 'Ujian Online';
     $('badge').innerHTML = BADGE_AWAL;
     if (CFG.logo) {
-      let u = CFG.logo; const m = u.match(/[-\w]{25,}/);
+      let u = CFG.logo; const m = u.indexOf('data:') === 0 ? null : u.match(/[-\w]{25,}/);
       if (u.indexOf('drive.google.com') > -1 && m) u = 'https://drive.google.com/thumbnail?id=' + m[0] + '&sz=w300';
       $('badge').innerHTML = '<img src="' + esc(u) + '" alt="logo">';
     }
@@ -1202,7 +1202,10 @@ function kelasForm(id) {
     '<label class="fl">Judul ujian</label><input class="in s" id="kJudul" value="' + esc(k.judul) + '" placeholder="Contoh: Sumatif Akhir Semester">' +
     '<label class="fl">Nama sekolah</label><input class="in s" id="kSekolah" value="' + esc(k.sekolah) + '" placeholder="Contoh: SD Negeri 1 Contoh">' +
     '<label class="fl">Nama kelas</label><input class="in s" id="kNama" value="' + esc(k.kelas) + '" placeholder="Contoh: Kelas VB / Fase C">' +
-    '<label class="fl">Alamat gambar logo sekolah (opsional)</label><input class="in s" id="kLogo" value="' + esc(k.logo) + '" placeholder="https://...">' +
+    '<label class="fl">Logo sekolah (opsional)</label><input type="hidden" id="kLogo" value="' + esc(k.logo) + '">' +
+    '<div class="row2" style="align-items:center"><img id="kLogoPv" alt="" style="width:64px;height:64px;object-fit:contain;border:1px solid var(--line,#ddd);border-radius:12px;background:#fff' + (k.logo ? '' : ';display:none') + '"' + (k.logo ? ' src="' + esc(k.logo) + '"' : '') + '>' +
+    '<label class="tb" style="cursor:pointer">Pilih gambar logo<input type="file" accept="image/*" style="display:none" onchange="pilihLogo(this)"></label>' +
+    '<button type="button" class="tb" onclick="hapusLogo()">Hapus logo</button></div>' +
     '<div class="g2"><div><label class="fl">Durasi bawaan (menit)</label><input class="in s" id="kDurasi" type="number" min="1" max="480" value="' + esc(k.durasi) + '"></div>' +
     '<div><label class="fl">Batas pelanggaran pindah tab</label><input class="in s" id="kPel" type="number" min="0" max="20" value="' + esc(k.maksPel) + '"></div></div>' +
     '<label class="fl">KKM (nilai minimal tuntas)</label><input class="in s" id="kKkm" type="number" min="0" max="100" style="max-width:140px" value="' + esc(k.kkm == null ? 70 : k.kkm) + '">' +
@@ -1212,6 +1215,26 @@ function kelasForm(id) {
     '<label class="ck"><input type="checkbox" id="kAP"' + ck(k.acakPilihan) + '> Acak urutan pilihan jawaban tiap siswa</label>' +
     '<div id="pnMsg" class="pm"></div><div class="row2"><button class="tb xls" onclick="simpanKelas(\'' + (id || '') + '\')">Simpan</button>' +
     (id ? '<button class="tb" style="background:var(--red);border-color:var(--red);color:#fff" onclick="hapusKelas(\'' + id + '\')">Hapus kelas</button>' : '') + '</div>');
+}
+function hapusLogo() { $('kLogo').value = ''; const p = $('kLogoPv'); p.removeAttribute('src'); p.style.display = 'none'; }
+function pilihLogo(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      const sk = Math.min(1, 200 / Math.max(im.width, im.height)), w = Math.max(1, Math.round(im.width * sk)), hh = Math.max(1, Math.round(im.height * sk));
+      const c = document.createElement('canvas'); c.width = w; c.height = hh;
+      c.getContext('2d').drawImage(im, 0, 0, w, hh);
+      let u = c.toDataURL('image/png');
+      if (u.length > 70000) u = c.toDataURL('image/jpeg', 0.85);
+      if (u.length > 100000) return pesan('Gambar terlalu besar. Pilih gambar yang lebih sederhana.');
+      $('kLogo').value = u; const p = $('kLogoPv'); p.src = u; p.style.display = '';
+    };
+    im.onerror = () => pesan('Berkas bukan gambar yang bisa dibaca.');
+    im.src = rd.result;
+  };
+  rd.readAsDataURL(f);
 }
 async function simpanKelas(id) {
   const d = { judul: val('kJudul'), sekolah: val('kSekolah'), nama: val('kNama'), logo: val('kLogo'), durasi: val('kDurasi'), kkm: val('kKkm'), remedialAuto: $('kRemA').checked, remedialMaks: val('kRemMaks'), maksPel: val('kPel'), acakSoal: $('kAS').checked, acakPilihan: $('kAP').checked };
