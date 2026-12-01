@@ -1611,13 +1611,50 @@ async function soalHapus(mid, id) {
    A. pilihan  B. pilihan  C. pilihan  D. pilihan
    Kunci: B */
 function parseKunci(t) { const m = {}; String(t || '').replace(/(\d{1,3})\s*[.):=\-]?\s*([A-Ea-e](?:\s*[,&]\s*[A-Ea-e])*)\b/g, (_, n, k) => { m[+n] = k.replace(/[^A-Ea-e]/g, '').toUpperCase(); return ''; }); return m; }
+// Format tanpa nomor: tiap soal = satu blok (kalimat soal, lalu satu pilihan per baris) yang diakhiri baris "Kunci: ...".
+// Kunci boleh berupa teks pilihan yang benar atau hurufnya. Uraian: baris "Pedoman:" (dan "Skor:") setelah soal.
+function bagiBebas(t) {
+  const out = []; let buf = [], urMode = false, stim = '', inStim = false, last = null, m;
+  const RJ = /^(?:(?:bagian|soal|bab)\s+)?(?:[ivx]+\s*[.)]\s*)?(?:soal\s+)?/i;
+  const tutup = (ext) => {
+    while (buf.length && !buf[0]) buf.shift(); while (buf.length && !buf[buf.length - 1]) buf.pop();
+    if (!buf.length) { buf = []; return null; }
+    const par = []; let g = [];
+    buf.forEach(l => { if (l) g.push(l); else if (g.length) { par.push(g); g = []; } }); if (g.length) par.push(g);
+    let soal, op;
+    if (par.length >= 2) { soal = par[0].join('\n'); op = par.slice(1).reduce((a, b) => a.concat(b), []); }
+    else { soal = par[0][0]; op = par[0].slice(1); }
+    op = op.map(o => o.replace(/^[A-Ea-e]\s*[.)]\s+/, '')).slice(0, 5);
+    const q = Object.assign({ stimulus: stim.trim(), soal, opsi: op, kunci: '', kRaw: '', ur: urMode }, ext || {});
+    out.push(q); buf = []; return q;
+  };
+  String(t || '').replace(/\r/g, '').split('\n').forEach(raw => {
+    const s = raw.trim();
+    if (inStim) { if (s) { stim += '\n' + s; return; } inStim = false; return; }
+    if (!s && last) last.pedAda = false;
+    if (!buf.some(x => x)) {
+      if (last && last.pedAda && s && !/^(skor|bobot|kunci|jawaban|pedoman)/i.test(s) && !/^teks|^bacaan|^stimulus/i.test(s)) { last.ped += '\n' + s; return; }
+      if (s.length < 60 && new RegExp(RJ.source + 'uraian\\b', 'i').test(s)) { urMode = true; last = null; return; }
+      if (s.length < 60 && new RegExp(RJ.source + '(?:pilihan\\s+ganda|isian|benar\\s*[-/]?\\s*salah)\\b', 'i').test(s)) { urMode = false; last = null; return; }
+      if ((m = s.match(/^(?:teks|bacaan|stimulus)\s*:\s*(.*)$/i))) { stim = m[1]; inStim = true; last = null; return; }
+    }
+    if ((m = s.match(/^(?:skor(?:\s+maksimal)?|bobot)\s*[:=]\s*(\d+)/i)) && last) { last.bobot = Math.max(1, Math.min(100, +m[1])); return; }
+    if ((m = s.match(/^(pedoman|rubrik)(?:\s+penilaian)?\s*[:=]\s*(.*)$/i))) { last = tutup({ ped: m[2].trim() }); if (last) last.pedAda = true; return; }
+    if ((m = s.match(/^(?:kunci|jawaban)(?:\s+jawaban)?\s*[:=]\s*(.+)$/i))) { last = tutup({ kRaw: m[1].trim() }); if (last) last.pedAda = false; return; }
+    buf.push(s);
+  });
+  tutup(); out.forEach(q => { delete q.pedAda; });
+  return out;
+}
 function parseSoal(t, kunciTeks) {
   const out = [], gal = []; let cur = null, stim = '', mode = '', urMode = false;
   t = String(t || '');
   const blok = t.match(/(?:^|\n)[ \t]*kunci\s*jawaban\s*:?[ \t]*(?:\n|(?=\d))([\s\S]*)$/i);   // "Kunci Jawaban: 1. B 2. C ..." di akhir berkas
   if (blok) { kunciTeks = (kunciTeks || '') + ' ' + blok[1]; t = t.slice(0, blok.index); }
   const tutup = () => { if (!cur) return; cur.soal = cur.soal.trim(); cur.opsi = cur.opsi.map(o => o.trim()); while (cur.opsi.length && !cur.opsi[cur.opsi.length - 1]) cur.opsi.pop(); out.push(cur); cur = null; mode = ''; };
-  String(t || '').replace(/\r/g, '').split('\n').forEach(raw => {
+  const bebas = !/(?:^|\n)[ \t]*\d{1,3}\s*[.)]\s+\S/.test(t);
+  if (bebas) { bagiBebas(t).forEach(q => out.push(q)); }
+  else String(t || '').replace(/\r/g, '').split('\n').forEach(raw => {
     const s = raw.trim(); let m;
     if (!s) return;
     if (!/^\d/.test(s) && s.length < 60 && /^(?:(?:bagian|soal|bab)\s+)?(?:[ivx]+\s*[.)]\s*)?(?:soal\s+)?uraian\b/i.test(s)) { tutup(); urMode = true; return; }
@@ -1634,7 +1671,7 @@ function parseSoal(t, kunciTeks) {
     else if (cur && mode === 'soal') cur.soal += '\n' + s;
     else if (cur && mode[0] === 'o') cur.opsi[+mode[1]] += ' ' + s;
   });
-  tutup();
+  if (!bebas) tutup();
   const km = parseKunci(kunciTeks);
   out.forEach((q, i) => {
     const n = i + 1, lbl = 'Soal ' + n + ' ("' + q.soal.slice(0, 28) + '")', raw = q.kRaw || km[n] || ''; delete q.kRaw;
@@ -1659,9 +1696,12 @@ function parseSoal(t, kunciTeks) {
     // Kunci boleh berbentuk "B", "B. 4", "a. Rumah", "A, C", "BD", atau teks pilihan yang benar ("Rumah").
     let hs = [];
     const t0 = raw.trim(), mk = t0.match(/^([A-Ea-e](?:\s*(?:,|&|dan)\s*[A-Ea-e])*)(?=\s*[.):\-]|\s|$)/i);
-    if (/^[A-Ea-e]{1,5}$/.test(t0)) hs = t0.toUpperCase().split('');
+    const ix = q.opsi.findIndex(o => o && o.trim().toLowerCase() === t0.toLowerCase());
+    if (ix > -1) hs = ['ABCDE'[ix]];
+    else if (/^[A-Ea-e]{1,5}$/.test(t0)) hs = t0.toUpperCase().split('');
     else if (mk) hs = mk[1].toUpperCase().replace(/[^A-E]/g, '').split('');
-    else { const ix = q.opsi.findIndex(o => o && o.trim().toLowerCase() === t0.toLowerCase()); if (ix > -1) hs = ['ABCDE'[ix]]; else hs = huruf.replace(/[^A-E]/g, '').split(''); }
+    else if (t0.split(/\s*(?:,|;|&|\bdan\b)\s*/).length > 1 && t0.split(/\s*(?:,|;|&|\bdan\b)\s*/).every(p => q.opsi.some(o => o && o.trim().toLowerCase() === p.toLowerCase()))) hs = t0.split(/\s*(?:,|;|&|\bdan\b)\s*/).map(p => 'ABCDE'[q.opsi.findIndex(o => o && o.trim().toLowerCase() === p.toLowerCase())]);
+    else hs = huruf.replace(/[^A-E]/g, '').split('');
     hs = [...new Set(hs)].sort();
     if (!hs.length) { gal.push(lbl + ': kunci jawaban belum ada'); return; }
     if (hs.some(h => 'ABCDE'.indexOf(h) >= jml)) { gal.push(lbl + ': kunci di luar pilihan yang ada'); return; }
@@ -1678,7 +1718,7 @@ function imporForm(mid) {
       '<div class="dzi">📄</div><b>Unggah berkas soal</b><span>Word (.docx), PDF, atau <b>foto kertas soal</b>. Teks &amp; gambar dibaca otomatis, lalu tinggal diperiksa.</span></label>' +
     '<input type="file" id="imFile" class="hidden" accept=".docx,.pdf,.txt,image/*" onchange="imporBerkas(this.files[0],\'' + mid + '\');this.value=\'\'">' +
     '<div id="imStatus" class="pm"></div>' +
-    '<details class="hl"><summary style="cursor:pointer;font-weight:600">Format yang dibaca &amp; contoh</summary><pre class="ct">1. Hasil dari 12 + 8 adalah ...\nA. 18\nB. 20\nC. 22\nD. 24\nKunci: B\n\n2. Bumi berbentuk bulat.\nA. Benar\nB. Salah\nKunci: Benar\n\n3. Bilangan genap adalah ...\nA. 2\nB. 3\nC. 4\nD. 5\nKunci: A, C\n(dua kunci atau lebih = pilihan jamak)\n\n4. 6 x 7 = ...\nJawaban: 42 | empat puluh dua\n(tanpa pilihan = isian singkat)\n\nTeks: (bacaan bersama, boleh dikosongkan)\n5. Pertanyaan tentang bacaan ...\nA. ...\nB. ...\nC. ...\nD. ...\nKunci: A\n</pre><p style="margin-top:8px"><b>Soal uraian:</b> tulis judul baris <b>Uraian</b> (atau &quot;Soal Uraian&quot;), lalu soal bernomor tanpa pilihan. Tambahkan <b>Pedoman:</b> (jawaban yang diharapkan) dan <b>Skor:</b> (maksimal, bawaan 10), contoh:<br><code>Uraian<br>11. Jelaskan proses terjadinya hujan!<br>Pedoman: penguapan, awan, hujan<br>Skor: 10</code></p>Nomor otomatis Word (1. dan A.) ikut terbaca. Jika kunci jawaban ada di daftar terpisah, isi kolom kunci di bawah.</details>' +
+    '<details class="hl"><summary style="cursor:pointer;font-weight:600">Format yang dibaca &amp; contoh</summary><pre class="ct">Hasil dari 12 + 8 adalah ...\n18\n20\n22\n24\nKunci: 20\n\nBumi berbentuk bulat.\nBenar\nSalah\nKunci: Benar\n\nBilangan genap adalah ...\n2\n3\n4\n5\nKunci: 2, 4\n(dua kunci atau lebih = pilihan jamak)\n\n6 x 7 = ...\nKunci: 42 | empat puluh dua\n(tanpa pilihan = isian singkat)\n\nTeks: (bacaan bersama, akhiri dengan baris kosong)\n\nPertanyaan tentang bacaan ...\nPilihan 1\nPilihan 2\nPilihan 3\nKunci: Pilihan 2\n\nKetentuan: tiap soal diakhiri baris Kunci. Baris pertama = soal, baris berikutnya = pilihan (satu pilihan per baris). Kunci boleh berupa teks pilihan yang benar atau hurufnya (urutan pilihan = A, B, C, D). Nomor dan huruf (A. B.) tidak wajib, tetapi tetap bisa dibaca bila ada.\n</pre><p style="margin-top:8px"><b>Soal uraian:</b> tulis judul baris <b>Uraian</b> (atau &quot;Soal Uraian&quot;), lalu soal bernomor tanpa pilihan. Tambahkan <b>Pedoman:</b> (jawaban yang diharapkan) dan <b>Skor:</b> (maksimal, bawaan 10), contoh:<br><code>Uraian<br>Jelaskan proses terjadinya hujan!<br>Pedoman: penguapan, awan, hujan<br>Skor: 10</code></p>Nomor otomatis Word (1. dan A.) ikut terbaca. Jika kunci jawaban ada di daftar terpisah, isi kolom kunci di bawah.</details>' +
     '<label class="fl">Isi soal (hasil baca berkas, atau tempel dan ketik sendiri)</label><textarea class="in s" id="imTeks" rows="10" placeholder="Hasil baca berkas muncul di sini. Boleh diperbaiki."></textarea>' +
     '<label class="fl">Kunci jawaban terpisah (opsional), contoh: 1.B 2.C 3.A</label><input class="in s" id="imKunci" placeholder="1.B 2.C 3.A ...">' +
     '<div class="row2"><button class="tb" onclick="imporPeriksa(\'' + mid + '\')">Periksa</button></div><div id="imHasil"></div><div id="pnMsg" class="pm"></div>', 'soalUI(\'' + mid + '\')');
