@@ -135,6 +135,7 @@ button{cursor:pointer;border:none}
 .fab{display:none;position:fixed;right:16px;bottom:16px;z-index:25;background:var(--ink);color:#fff;padding:13px 18px;border-radius:99px;font-weight:700;box-shadow:0 8px 20px rgba(0,0,0,.25)}
 
 /* ============ MODAL ============ */
+.mj-kanan{background:#f7f2e6;border-radius:12px;padding:8px 12px;margin-bottom:10px;display:grid;gap:4px}.mj-baris{display:flex;align-items:center;gap:10px;margin:8px 0}.mj-no{font-weight:700;min-width:22px}.mj-isi{flex:1}.mj-pil{width:96px!important;flex:none}
 .ov{position:fixed;inset:0;background:rgba(31,42,46,.6);display:flex;align-items:center;justify-content:center;padding:20px;z-index:60}
 .dlg{background:var(--paper);border-radius:20px;max-width:400px;width:100%;padding:28px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3)}
 .dlg p{line-height:1.6;font-size:16px}
@@ -614,6 +615,7 @@ tbody tr:hover{background:#faf5ea}
     <div class="tools">
       <button class="tb xls" onclick="kelasForm()">+ Kelas baru</button>
       <button class="tb" onclick="perpanjang()">🔑 Masukkan kode aktivasi / perpanjang</button>
+      <button class="tb" onclick="gantiNama()">👤 Ganti nama</button>
       <button class="tb" onclick="gantiSandi()">Ganti kata sandi</button>
     </div>
     <div id="gdKelas"></div>
@@ -842,7 +844,10 @@ async function lihatBahas(nama, token) {
       const tanda = x.jenis === 'ur' ? (x.skor == null ? '⏳ Menunggu nilai guru' : 'Skor ' + x.skor + ' dari ' + x.maks) : x.benar ? '✓ Benar' : (x.jawab ? '✗ Kurang tepat' : '✗ Tidak dijawab');
       const warna = x.jenis === 'ur' ? 'var(--muted)' : x.benar ? 'var(--teal)' : '#b91c1c';
       let isi = '';
-      if (pil) isi = x.opsi.map((o, i) => o === '' ? '' : '<div class="bh-op' + (String(x.kunci).indexOf(L[i]) > -1 ? ' k' : '') + (String(x.jawab).indexOf(L[i]) > -1 ? ' j' : '') + '"><b>' + L[i] + '</b><span>' + rich(o, false) + '</span>' +
+      if (x.jenis === 'mj') {
+        const n = x.opsi.length / 2, kn = x.opsi.slice(n), nm = c => { const k = 'ABCDEF'.indexOf(c); return k > -1 && k < n ? c + '. ' + rich(kn[k], false) : '<i>kosong</i>'; };
+        isi = x.opsi.slice(0, n).map((o, i) => '<div class="bh-op ' + (x.jawab[i] === x.kunci[i] ? 'k' : 'j') + '"><b>' + (i + 1) + '</b><span>' + rich(o, false) + '<br><small>Jawabanmu: ' + nm(x.jawab[i]) + (x.jawab[i] === x.kunci[i] ? '' : ' · Benar: ' + nm(x.kunci[i])) + '</small></span></div>').join('');
+      } else if (pil) isi = x.opsi.map((o, i) => o === '' ? '' : '<div class="bh-op' + (String(x.kunci).indexOf(L[i]) > -1 ? ' k' : '') + (String(x.jawab).indexOf(L[i]) > -1 ? ' j' : '') + '"><b>' + L[i] + '</b><span>' + rich(o, false) + '</span>' +
         (String(x.kunci).indexOf(L[i]) > -1 ? '<i>kunci</i>' : '') + (String(x.jawab).indexOf(L[i]) > -1 ? '<i>jawabanmu</i>' : '') + '</div>').join('');
       else isi = '<div class="bh-op ' + (x.benar ? 'k' : x.jenis === 'ur' ? 'n' : 'j') + '"><b>Jawabanmu</b><span>' + (x.jawab ? esc(x.jawab) : '<i>kosong</i>') + '</span></div>' + (x.jenis === 'ur' ? (x.kunci ? '<div class="bh-op k"><b>Pedoman</b><span>' + esc(x.kunci) + '</span></div>' : '') : '<div class="bh-op k"><b>Jawaban benar</b><span>' + esc(x.kunci) + '</span></div>');
       return '<div class="bh-k"><div class="bh-h"><b>Soal ' + x.no + '</b><span style="color:' + warna + '">' + tanda + '</span></div>' +
@@ -961,6 +966,12 @@ function render() {
   const L = ['A', 'B', 'C', 'D', 'E'], pilih_ = String(JAWAB[q.no] || '');
   if (j === 'ur') {
     $('opts').innerHTML = '<label class="fl" for="uraian" style="margin-top:6px">Tulis jawabanmu <small style="color:var(--muted)">(dinilai oleh guru, skor maksimal ' + (q.bobot || 10) + ')</small></label><textarea class="in" id="uraian" rows="7" maxlength="2000" placeholder="Tulis jawabanmu di sini" oninput="isiJawab(this.value, true)">' + esc(pilih_) + '</textarea>';
+  } else if (j === 'mj') {
+    const n = q.opsi.length / 2, kiri = q.opsi.slice(0, n), kanan = q.opsi.slice(n), cur = String(JAWAB[q.no] || '-'.repeat(n)).padEnd(n, '-');
+    $('opts').innerHTML = '<div class="nt" style="margin:0 0 10px;color:var(--teal-d)">Jodohkan: pilih pasangan yang tepat untuk setiap nomor.</div>' +
+      '<div class="mj-kanan">' + kanan.map((o, i) => '<div><b>' + 'ABCDEF'[i] + '</b> ' + rich(o, false) + '</div>').join('') + '</div>' +
+      kiri.map((o, i) => '<div class="mj-baris"><span class="mj-no">' + (i + 1) + '</span><span class="mj-isi">' + rich(o, false) + '</span><select class="in s mj-pil" onchange="pilihMj(' + i + ',this.value)"><option value="-">Pilih…</option>' +
+        kanan.map((_, k) => '<option value="' + 'ABCDEF'[k] + '"' + (cur[i] === 'ABCDEF'[k] ? ' selected' : '') + '>' + 'ABCDEF'[k] + '</option>').join('') + '</select></div>').join('');
   } else if (j === 'is') {
     $('opts').innerHTML = '<label class="fl" for="isian" style="margin-top:6px">Ketik jawabanmu</label><input class="in" id="isian" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Tulis jawabanmu di sini" value="' + esc(pilih_) + '" oninput="isiJawab(this.value)">';
   } else {
@@ -971,6 +982,12 @@ function render() {
   if (PRAT && PRAT_KUNCI) $('opts').insertAdjacentHTML('beforeend', '<div class="nt" style="margin-top:10px">🔑 Kunci jawaban: <b>' + esc(kunciTampil(q)) + '</b></div>');
   $('bRagu').classList.toggle('on', !!RAGU[q.no]);
   ringkasUI();
+}
+function pilihMj(i, v) {
+  const q = SOAL[CUR], n = q.opsi.length / 2, a = String(JAWAB[q.no] || '-'.repeat(n)).padEnd(n, '-').split('');
+  a[i] = v; const s = a.join('');
+  if (/^-*$/.test(s)) delete JAWAB[q.no]; else JAWAB[q.no] = s;
+  simpan(); ringkasUI();
 }
 function isiJawab(v, panjang) {
   const n = SOAL[CUR].no; v = panjang ? String(v).replace(/[ \t]+/g, ' ') : String(v).replace(/\s+/g, ' ');
@@ -1022,9 +1039,9 @@ function konfirmasi() {
 function selesaiUI() {
   $('modal').innerHTML = '<div class="ov"><div class="dlg res" data-tilt="0.6">' +
     '<div class="coin" style="width:76px;height:76px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-size:42px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px">✓</div>' +
-    '<h3 class="serif" style="font-size:28px;margin-bottom:10px">Ujian selesai</h3>' +
-    '<p>Jawaban kamu sudah terkirim.<br>Terima kasih, ' + esc(NAMA) + '.</p>' +
-    '<p style="color:var(--muted);font-size:14px;margin-top:10px">' + esc(MAPEL) + '<br>Hasil akan diumumkan oleh guru.</p>' +
+    '<h3 class="serif" style="font-size:28px;margin-bottom:10px">Hebat, ujian selesai! 🎉</h3>' +
+    '<p>Jawabanmu sudah terkirim.<br>' + ['Terima kasih sudah mengerjakan dengan jujur', 'Kamu sudah berusaha sebaik-baiknya', 'Kerja bagus, tetap semangat belajar'][Math.floor(Math.random() * 3)] + ', <b>' + esc(NAMA) + '</b>.</p>' +
+    '<p style="color:var(--muted);font-size:14px;margin-top:10px">' + esc(MAPEL) + '<br>Hasil akan diumumkan oleh guru. Kalau guru membuka pembahasan, masukkan namamu dan token ini lagi untuk melihatnya.</p>' +
     '<div class="row"><button style="background:var(--teal);color:#fff" onclick="location.reload()">Selesai &amp; keluar</button></div></div></div>';
   if (window.confetti3d) confetti3d();
 }
@@ -1062,6 +1079,7 @@ async function pratinjau(mid, fid) {
   tutupPanel();
   PRAT = true; PRAT_KUNCI = false; DONE = false; TOKEN = ''; NAMA = 'Pratinjau (guru)'; MAPEL = r.mapel;
   SOAL = r.soal; JAWAB = {}; RAGU = {}; CUR = 0; PEL = 0;
+  SOAL.forEach(s => { if (s.jenis === 'mj') s.kunci = 'ABCDEF'.slice(0, s.opsi.length / 2); });
   $(PRAT_VIEW).classList.add('hidden'); $('vExam').classList.remove('hidden');
   $('xJudul').textContent = 'Pratinjau - ' + r.mapel; $('xNama').textContent = 'Mode coba · nilai tidak disimpan';
   $('svSt').textContent = ''; document.title = 'Pratinjau - ' + r.mapel;
@@ -1210,6 +1228,10 @@ async function perpanjang() {
   const k = prompt('Tempel kode aktivasi baru dari pemilik aplikasi:'); if (!k) return;
   try { const r = await api('redeem', { kode: k }); if (!r.ok) return alert(r.msg); GURU = r; dasborUI(); alert('Berhasil. Aktif ' + (/^9999/.test(r.aktifSampai) ? 'selamanya' : 'sampai ' + tglIndo(r.aktifSampai)) + '.'); } catch (e) { alert(e.message); }
 }
+async function gantiNama() {
+  const nm = prompt('Nama guru (tampil di sapaan dan rapor):', GURU.nama || ''); if (nm === null || !nm.trim()) return;
+  try { const r = await api('ganti_nama', { nama: nm }); if (!r.ok) return alert(r.msg); GURU = r; dasborUI(); } catch (e) { alert(e.message); }
+}
 async function gantiSandi() {
   const lama = prompt('Kata sandi lama:'); if (lama === null) return; const baru = prompt('Kata sandi baru (minimal 6 karakter):'); if (baru === null) return;
   try { const r = await api('ganti_sandi', { lama, baru }); alert(r.msg); } catch (e) { alert(e.message); }
@@ -1229,6 +1251,7 @@ function kelasForm(id) {
   const k = id ? (GURU.kelas || []).find(x => x.id === id) : { judul: 'Ujian Online', sekolah: '', kelas: '', logo: '', maksPel: 3, durasi: 60, kkm: 70, remedialAuto: true, remedialMaks: 0, acakSoal: true, acakPilihan: true };
   const ck = v => v ? ' checked' : '';
   panel(id ? 'Pengaturan kelas' : 'Kelas baru',
+    '<label class="fl">Nama guru (tampil di sapaan dan rapor)</label><input class="in s" id="kGuru" value="' + esc(GURU.nama || '') + '">' +
     '<label class="fl">Judul ujian</label><input class="in s" id="kJudul" value="' + esc(k.judul) + '" placeholder="Contoh: Sumatif Akhir Semester">' +
     '<label class="fl">Nama sekolah</label><input class="in s" id="kSekolah" value="' + esc(k.sekolah) + '" placeholder="Contoh: SD Negeri 1 Contoh">' +
     '<label class="fl">Nama kelas</label><input class="in s" id="kNama" value="' + esc(k.kelas) + '" placeholder="Contoh: Kelas VB / Fase C">' +
@@ -1270,6 +1293,8 @@ async function simpanKelas(id) {
   const d = { judul: val('kJudul'), sekolah: val('kSekolah'), nama: val('kNama'), logo: val('kLogo'), durasi: val('kDurasi'), kkm: val('kKkm'), remedialAuto: $('kRemA').checked, remedialMaks: val('kRemMaks'), maksPel: val('kPel'), acakSoal: $('kAS').checked, acakPilihan: $('kAP').checked };
   if (id) d.kelas = id; else d.kelas = '';
   try {
+    const ng = val('kGuru').trim();
+    if (ng && ng !== GURU.nama) { const rn = await api('ganti_nama', { nama: ng }); if (!rn.ok) return pesan(rn.msg); }
     const r = await api('kelas_simpan', d); if (!r.ok) return pesan(r.msg);
     GURU = r;
     if (KELAS_ID) { KELAS_DATA = GURU.kelas.find(k => k.id === KELAS_ID); if (KELAS_DATA) { CFG = { judul: KELAS_DATA.judul, sekolah: KELAS_DATA.sekolah, kelas: KELAS_DATA.kelas }; tabel(); } }
@@ -1342,13 +1367,14 @@ async function mapelHapus(id) {
 }
 
 /* ---- Soal ---- */
-const JN = { pg: 'Pilihan ganda', bs: 'Benar-Salah', pj: 'Pilihan jamak', is: 'Isian singkat', ur: 'Uraian (dinilai guru)' };
+const JN = { pg: 'Pilihan ganda', bs: 'Benar-Salah', pj: 'Pilihan jamak', is: 'Isian singkat', mj: 'Menjodohkan', ur: 'Uraian (dinilai guru)' };
 let JENIS_AKHIR = 'pg';
 function kunciTampil(s) {
   const k = String(s.kunci || '');
   if (s.jenis === 'bs') return k === 'A' ? 'Benar' : 'Salah';
   if (s.jenis === 'pj') return k.split('').join(', ');
   if (s.jenis === 'is') return k.split('|').join(' / ');
+  if (s.jenis === 'mj') return /^\d+$/.test(k) ? k + ' pasangan' : k.split('').map((c, i) => (i + 1) + c).join(' ');
   if (s.jenis === 'ur') return 'dinilai guru, skor maks ' + (s.bobot || 10);
   return k;
 }
@@ -1450,6 +1476,8 @@ function soalForm(mid, sid) {
     '<label class="fl">Pertanyaan</label><textarea class="in s" id="qSoal" rows="3">' + esc(s.soal) + '</textarea>' +
     '<div id="qPil"><label class="fl">Jumlah pilihan jawaban</label><select class="in s" id="qN" style="max-width:240px" onchange="ubahJmlPilihan()"></select>' + baris +
     '<p class="hl" id="qPetunjuk"></p></div>' +
+    '<div id="qMJ" style="display:none"><label class="fl">Pasangan (kolom kiri = yang dijodohkan, kolom kanan = pasangannya; isi 2 sampai 6 baris). Pilihan kanan diacak untuk tiap siswa.</label>' +
+    [0, 1, 2, 3, 4, 5].map(i => '<div class="row2" style="margin:4px 0"><b style="min-width:20px">' + (i + 1) + '</b><input class="in s" id="qml' + i + '" placeholder="Kiri ' + (i + 1) + '" value="' + esc(j === 'mj' ? (s.opsi || [])[i] || '' : '') + '" style="flex:1"><span>↔</span><input class="in s" id="qmr' + i + '" placeholder="Pasangan ' + (i + 1) + '" value="' + esc(j === 'mj' ? (s.opsi || [])[(s.opsi || []).length / 2 + i] || '' : '') + '" style="flex:1"></div>').join('') + '</div>' +
     '<div id="qBS" style="display:none"><label class="fl">Pernyataan di atas…</label><label class="ck"><input type="radio" name="qbs" value="A"' + (j === 'bs' && kj === 'A' ? ' checked' : '') + '> Benar</label><label class="ck"><input type="radio" name="qbs" value="B"' + (j === 'bs' && kj === 'B' ? ' checked' : '') + '> Salah</label></div>' +
     '<div id="qIS" style="display:none"><label class="fl">Jawaban yang diterima (satu jawaban per baris; huruf besar-kecil dan spasi berlebih diabaikan)</label><textarea class="in s" id="qIsi" rows="3" placeholder="Contoh:&#10;42&#10;empat puluh dua">' + esc(j === 'is' ? kj.split('|').join('\n') : '') + '</textarea></div>' +
     '<div id="qUR" style="display:none"><label class="fl">Skor maksimal soal ini (1 sampai 100)</label><input class="in s" id="qMaks" type="number" min="1" max="100" style="max-width:140px" value="' + esc(j === 'ur' ? (s.bobot || 10) : 10) + '">' +
@@ -1469,7 +1497,7 @@ function ubahJenis(pakaiN) {
   const j = $('qJenis').value, sel = $('qN'), cur = pakaiN || +sel.value || 4, daftar = j === 'pj' ? [5, 4, 3] : [4, 3];
   sel.innerHTML = daftar.map(k => '<option value="' + k + '">' + k + ' pilihan (' + 'ABCDE'.slice(0, k).split('').join(', ') + ')</option>').join('');
   sel.value = daftar.indexOf(cur) > -1 ? cur : daftar[0];
-  $('qPil').style.display = (j === 'pg' || j === 'pj') ? '' : 'none'; $('qBS').style.display = j === 'bs' ? '' : 'none'; $('qIS').style.display = j === 'is' ? '' : 'none'; $('qUR').style.display = j === 'ur' ? '' : 'none';
+  $('qPil').style.display = (j === 'pg' || j === 'pj') ? '' : 'none'; $('qBS').style.display = j === 'bs' ? '' : 'none'; $('qMJ').style.display = j === 'mj' ? '' : 'none'; $('qIS').style.display = j === 'is' ? '' : 'none'; $('qUR').style.display = j === 'ur' ? '' : 'none';
   document.querySelectorAll('#qPil .kr').forEach(e => e.style.display = j === 'pg' ? '' : 'none');
   document.querySelectorAll('#qPil .kc').forEach(e => e.style.display = j === 'pj' ? '' : 'none');
   $('qPetunjuk').textContent = j === 'pj' ? 'Kotak centang = semua jawaban yang benar (minimal satu). Siswa harus memilih semuanya dengan tepat untuk mendapat nilai.' : 'Bulatan = kunci jawaban yang benar.';
@@ -1485,6 +1513,12 @@ async function soalSimpan(mid, sid) {
   const j = val('qJenis'), x = { jenis: j, stimulus: val('qStim'), soal: val('qSoal'), opsi: [], kunci: '', folder: val('qFolder') || 'root', bahas: val('qBhs') };
   if (j === 'bs') { const k = document.querySelector('input[name=qbs]:checked'); x.kunci = k ? k.value : ''; if (!x.kunci) return pesan('Pilih jawabannya: Benar atau Salah.'); }
   else if (j === 'ur') { x.kunci = val('qPed').trim(); x.bobot = Math.max(1, Math.min(100, +val('qMaks') || 10)); }
+  else if (j === 'mj') {
+    const L = [], R = [];
+    for (let i = 0; i < 6; i++) { const a = val('qml' + i).trim(), b = val('qmr' + i).trim(); if (!a && !b) continue; if (!a || !b) return pesan('Baris ' + (i + 1) + ': isi kedua kolom (kiri dan pasangannya), atau kosongkan keduanya.'); L.push(a); R.push(b); }
+    if (L.length < 2) return pesan('Isi minimal 2 pasangan.');
+    x.opsi = L.concat(R);
+  }
   else if (j === 'is') x.kunci = val('qIsi').split('\n').map(t => t.trim()).filter(Boolean).join('|');
   else {
     const n = +val('qN') || 4; x.opsi = [0, 1, 2, 3, 4].slice(0, n).map(i => val('qo' + i));
@@ -1507,7 +1541,7 @@ async function soalHapus(mid, id) {
    Kunci: B */
 function parseKunci(t) { const m = {}; String(t || '').replace(/(\d{1,3})\s*[.):=\-]?\s*([A-Ea-e](?:\s*[,&]\s*[A-Ea-e])*)\b/g, (_, n, k) => { m[+n] = k.replace(/[^A-Ea-e]/g, '').toUpperCase(); return ''; }); return m; }
 function parseSoal(t, kunciTeks) {
-  const out = [], gal = []; let cur = null, stim = '', mode = '';
+  const out = [], gal = []; let cur = null, stim = '', mode = '', urMode = false;
   t = String(t || '');
   const blok = t.match(/(?:^|\n)[ \t]*kunci\s*jawaban\s*:?[ \t]*(?:\n|(?=\d))([\s\S]*)$/i);   // "Kunci Jawaban: 1. B 2. C ..." di akhir berkas
   if (blok) { kunciTeks = (kunciTeks || '') + ' ' + blok[1]; t = t.slice(0, blok.index); }
@@ -1515,12 +1549,17 @@ function parseSoal(t, kunciTeks) {
   String(t || '').replace(/\r/g, '').split('\n').forEach(raw => {
     const s = raw.trim(); let m;
     if (!s) return;
+    if (!/^\d/.test(s) && s.length < 60 && /^(?:(?:bagian|soal|bab)\s+)?(?:[ivx]+\s*[.)]\s*)?(?:soal\s+)?uraian\b/i.test(s)) { tutup(); urMode = true; return; }
+    if (!/^\d/.test(s) && s.length < 60 && /^(?:(?:bagian|soal|bab)\s+)?(?:[ivx]+\s*[.)]\s*)?(?:soal\s+)?(?:pilihan\s+ganda|isian|benar\s*[-/]?\s*salah)\b/i.test(s)) { tutup(); urMode = false; return; }
+    if (cur && (m = s.match(/^(pedoman|rubrik|pedoman\s+penilaian)\s*[:=]\s*(.*)$/i))) { cur.ped = m[2].trim(); mode = 'ped'; return; }
+    if (cur && (m = s.match(/^(?:skor(?:\s+maksimal)?|bobot)\s*[:=]\s*(\d+)/i))) { cur.bobot = Math.max(1, Math.min(100, +m[1])); return; }
     if ((m = s.match(/^(teks|bacaan|stimulus)\s*:\s*(.*)$/i))) { tutup(); stim = m[2]; mode = 'stim'; return; }
     if ((m = s.match(/^(kunci|jawaban)(?:\s+jawaban)?\s*[:=]\s*(.+)$/i))) { if (cur) cur.kRaw = m[2].trim(); mode = ''; return; }
     if ((m = s.match(/^bobot\s*[:=]\s*([\d.,]+)/i))) return;
-    if ((m = s.match(/^(\d{1,3})\s*[.)]\s+(.*)$/))) { tutup(); cur = { stimulus: stim.trim(), soal: m[2], opsi: ['', '', '', ''], kunci: '', kRaw: '' }; mode = 'soal'; return; }
+    if ((m = s.match(/^(\d{1,3})\s*[.)]\s+(.*)$/))) { tutup(); cur = { stimulus: stim.trim(), soal: m[2], opsi: ['', '', '', ''], kunci: '', kRaw: '', ur: urMode }; mode = 'soal'; return; }
     if (cur && (m = s.match(/^([A-Ea-e])\s*[.)]\s*(.*)$/))) { const i = 'ABCDE'.indexOf(m[1].toUpperCase()); while (cur.opsi.length <= i) cur.opsi.push(''); cur.opsi[i] = m[2]; mode = 'o' + i; return; }
-    if (mode === 'stim') stim += '\n' + s;
+    if (mode === 'ped' && cur) cur.ped += '\n' + s;
+    else if (mode === 'stim') stim += '\n' + s;
     else if (cur && mode === 'soal') cur.soal += '\n' + s;
     else if (cur && mode[0] === 'o') cur.opsi[+mode[1]] += ' ' + s;
   });
@@ -1530,6 +1569,10 @@ function parseSoal(t, kunciTeks) {
     const n = i + 1, lbl = 'Soal ' + n + ' ("' + q.soal.slice(0, 28) + '")', raw = q.kRaw || km[n] || ''; delete q.kRaw;
     const jml = q.opsi.length, huruf = raw.toUpperCase().replace(/\bDAN\b/g, ',');
     if (!q.soal) { gal.push('Soal ' + n + ': teks kosong'); return; }
+    if (jml === 0 && (q.ur || q.ped !== undefined || q.bobot)) {   // uraian (dinilai guru)
+      const ped = q.ped !== undefined ? q.ped : raw; q.jenis = 'ur'; q.opsi = []; q.kunci = String(ped || '').trim(); q.bobot = q.bobot || 10; delete q.ped; delete q.ur;
+      return;
+    }
     if (jml === 0) {   // tanpa pilihan = isian singkat
       q.jenis = 'is'; q.opsi = []; q.kunci = raw.split(/[|;]/).map(x => x.trim()).filter(Boolean).join('|');
       if (!q.kunci) gal.push(lbl + ': isian singkat butuh baris "Jawaban: ..." (pisahkan beberapa jawaban dengan |)');
@@ -1558,7 +1601,7 @@ function imporForm(mid) {
       '<div class="dzi">📄</div><b>Unggah berkas soal</b><span>Word (.docx), PDF, atau <b>foto kertas soal</b>. Teks &amp; gambar dibaca otomatis, lalu tinggal diperiksa.</span></label>' +
     '<input type="file" id="imFile" class="hidden" accept=".docx,.pdf,.txt,image/*" onchange="imporBerkas(this.files[0],\'' + mid + '\');this.value=\'\'">' +
     '<div id="imStatus" class="pm"></div>' +
-    '<details class="hl"><summary style="cursor:pointer;font-weight:600">Format yang dibaca &amp; contoh</summary><pre class="ct">1. Hasil dari 12 + 8 adalah ...\nA. 18\nB. 20\nC. 22\nD. 24\nKunci: B\n\n2. Bumi berbentuk bulat.\nA. Benar\nB. Salah\nKunci: Benar\n\n3. Bilangan genap adalah ...\nA. 2\nB. 3\nC. 4\nD. 5\nKunci: A, C\n(dua kunci atau lebih = pilihan jamak)\n\n4. 6 x 7 = ...\nJawaban: 42 | empat puluh dua\n(tanpa pilihan = isian singkat)\n\nTeks: (bacaan bersama, boleh dikosongkan)\n5. Pertanyaan tentang bacaan ...\nA. ...\nB. ...\nC. ...\nD. ...\nKunci: A\n</pre>Nomor otomatis Word (1. dan A.) ikut terbaca. Jika kunci jawaban ada di daftar terpisah, isi kolom kunci di bawah.</details>' +
+    '<details class="hl"><summary style="cursor:pointer;font-weight:600">Format yang dibaca &amp; contoh</summary><pre class="ct">1. Hasil dari 12 + 8 adalah ...\nA. 18\nB. 20\nC. 22\nD. 24\nKunci: B\n\n2. Bumi berbentuk bulat.\nA. Benar\nB. Salah\nKunci: Benar\n\n3. Bilangan genap adalah ...\nA. 2\nB. 3\nC. 4\nD. 5\nKunci: A, C\n(dua kunci atau lebih = pilihan jamak)\n\n4. 6 x 7 = ...\nJawaban: 42 | empat puluh dua\n(tanpa pilihan = isian singkat)\n\nTeks: (bacaan bersama, boleh dikosongkan)\n5. Pertanyaan tentang bacaan ...\nA. ...\nB. ...\nC. ...\nD. ...\nKunci: A\n</pre><p style="margin-top:8px"><b>Soal uraian:</b> tulis judul baris <b>Uraian</b> (atau &quot;Soal Uraian&quot;), lalu soal bernomor tanpa pilihan. Tambahkan <b>Pedoman:</b> (jawaban yang diharapkan) dan <b>Skor:</b> (maksimal, bawaan 10), contoh:<br><code>Uraian<br>11. Jelaskan proses terjadinya hujan!<br>Pedoman: penguapan, awan, hujan<br>Skor: 10</code></p>Nomor otomatis Word (1. dan A.) ikut terbaca. Jika kunci jawaban ada di daftar terpisah, isi kolom kunci di bawah.</details>' +
     '<label class="fl">Isi soal (hasil baca berkas, atau tempel dan ketik sendiri)</label><textarea class="in s" id="imTeks" rows="10" placeholder="Hasil baca berkas muncul di sini. Boleh diperbaiki."></textarea>' +
     '<label class="fl">Kunci jawaban terpisah (opsional), contoh: 1.B 2.C 3.A</label><input class="in s" id="imKunci" placeholder="1.B 2.C 3.A ...">' +
     '<div class="row2"><button class="tb" onclick="imporPeriksa(\'' + mid + '\')">Periksa</button></div><div id="imHasil"></div><div id="pnMsg" class="pm"></div>', 'soalUI(\'' + mid + '\')');
@@ -1871,7 +1914,7 @@ async function muatHasil() {
 let ANALISIS = null;
 function catatanButir(b) {
   if (b.n < 3) return '';
-  if (b.jenis === 'is' || b.jenis === 'pj' || b.jenis === 'ur') return b.pct < 30 ? 'Sangat sulit' : b.pct >= 90 ? 'Sangat mudah' : '';
+  if (b.jenis === 'is' || b.jenis === 'pj' || b.jenis === 'mj' || b.jenis === 'ur') return b.pct < 30 ? 'Sangat sulit' : b.pct >= 90 ? 'Sangat mudah' : '';
   const lain = ['A', 'B', 'C', 'D'].filter(k => k !== b.kunci).sort((x, y) => b.dist[y] - b.dist[x])[0];
   if (lain && b.dist[lain] > b.benar && b.dist[lain] / b.n >= 0.5) return 'Cek kunci: banyak memilih ' + lain;
   if (b.pct < 30) return 'Sangat sulit';
@@ -1897,7 +1940,7 @@ function analisisUI() {
     r.butir.map(b => {
       const cls = b.pct < 30 ? ' lo' : b.pct >= 90 ? ' hi' : '';
       return '<tr><td>' + b.no + '</td><td>' + esc(b.soal) + '</td><td class="kn">' + esc(String(kunciTampil(b)).slice(0, 40)) + '</td><td><div class="pb' + cls + '"><i style="width:' + Math.round(b.pct * 0.6) + 'px"></i>' + b.pct + '%</div></td>' +
-        ['A', 'B', 'C', 'D'].map(k => '<td class="c' + (k === b.kunci ? ' dk' : '') + '">' + ((b.jenis === 'is' || b.jenis === 'pj' || b.jenis === 'ur') ? '–' : b.dist[k]) + '</td>').join('') + '<td class="c">' + b.dist['-'] + '</td><td class="fl2">' + esc(catatanButir(b)) + '</td></tr>';
+        ['A', 'B', 'C', 'D'].map(k => '<td class="c' + (k === b.kunci ? ' dk' : '') + '">' + ((b.jenis === 'is' || b.jenis === 'pj' || b.jenis === 'mj' || b.jenis === 'ur') ? '–' : b.dist[k]) + '</td>').join('') + '<td class="c">' + b.dist['-'] + '</td><td class="fl2">' + esc(catatanButir(b)) + '</td></tr>';
     }).join('') + '</tbody></table></div></div>';
 }
 function analisisCSV() {

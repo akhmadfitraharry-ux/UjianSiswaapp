@@ -1,4 +1,4 @@
-const CACHE = 'ujian-sb15';
+const CACHE = 'ujian-sb16';
 const ASSETS = ['./', './index.html', './config.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
