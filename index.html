@@ -649,6 +649,7 @@ tbody tr:hover{background:#faf5ea}
       <button class="tb" onclick="expKartu()">🪪 Kartu token kosong (PDF)</button>
       <button class="tb" onclick="kartuPeserta()">🎫 Kartu peserta per siswa (PDF)</button>
       <button class="tb" onclick="raporCetak()">🧾 Rapor siswa (cetak / PDF)</button>
+      <button class="tb" onclick="waRingkas()">💬 Kirim ringkasan ke WhatsApp</button>
       <button class="tb" onclick="remedial()">🔁 Buka remedial manual</button>
       <button class="tb" onclick="muatAnalisis()">📊 Analisis soal</button>
       <button class="tb pdf" onclick="expPDF()">Unduh PDF</button>
@@ -2262,6 +2263,23 @@ let TAMPIL = 'semua';
 function setTampil(v) { TAMPIL = v; tabel(); }
 const r2 = n => Math.round(n * 100) / 100;
 // Nilai terakhir tiap siswa pada tiap mapel (data diurutkan terbaru lebih dulu); n = jumlah percobaan.
+// Satu ketukan: membuka WhatsApp dengan ringkasan nilai sudah tertulis. Bapak/Ibu tinggal memilih tujuan (diri sendiri, grup guru, dll) lalu Kirim.
+function waRingkas() {
+  const mp = terakhirPer(), kd = KELAS_DATA || {}, mapels = window._mapelList || [], L = [];
+  L.push('*' + (kd.judul || CFG.judul || 'Ulangan') + '*', (kd.kelas || CFG.kelas || '') + (kd.sekolah ? ' - ' + kd.sekolah : ''), '');
+  let ada = 0;
+  mapels.forEach(m => {
+    const r = Object.keys(mp).filter(k => k.split('|').slice(1).join('|') === m).map(k => mp[k].akhir);
+    if (!r.length) return; ada++;
+    const sel = r.filter(x => !(x.menunggu > 0)), rata = sel.length ? r2(sel.reduce((a, x) => a + Number(x.nilai), 0) / sel.length) : '-';
+    const rem = sel.filter(x => statusDari(x) === 'Remedial').map(x => x.nama), tun = sel.length - rem.length;
+    L.push('*' + m + '*: ' + r.length + ' siswa, rata-rata ' + rata + ', tuntas ' + tun + ', remedial ' + rem.length);
+    if (rem.length) L.push('Remedial: ' + rem.slice(0, 15).join(', ') + (rem.length > 15 ? ', dll' : ''));
+  });
+  if (!ada) return alert('Belum ada nilai untuk dikirim.');
+  L.push('', 'Design by Akhmad Fitra Harry, S.Pd');
+  window.open('https://wa.me/?text=' + encodeURIComponent(L.join('\n')), '_blank');
+}
 function terakhirPer() {
   const mp = {};
   HASIL.forEach(x => { const k = String(x.nama).toLowerCase() + '|' + x.mapel; if (!mp[k]) mp[k] = { akhir: x, awal: x, n: 0 }; mp[k].n++; mp[k].awal = x; });
