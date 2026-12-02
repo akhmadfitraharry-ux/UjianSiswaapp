@@ -1496,8 +1496,27 @@ async function soalPanel(mid, fid) {
   try { const r = await api('soal_daftar', { mapel: mid }); if (!r.ok) return alert(r.msg); setSoal(r); soalUI(mid); } catch (e) { alert(e.message); }
 }
 const ringkasSoal = t => esc(String(t).replace(/\[(?:img|aud):[^\]]*\]/g, m => m[1] === 'a' ? '[🎧 audio]' : '[gambar]').slice(0, 140));
+const poinManual = mid => { const m = MAPELD.find(x => x.id === mid); return !!(m && m.poinManual); };
+const fmtPoin = v => String(Math.round((+v || 0) * 100) / 100).replace('.', ',');
+function poinBar(mid) {
+  const m = MAPELD.find(x => x.id === mid); if (!m) return '';
+  const tot = SOALD.filter(s => !s.folder || (FOLDERD.find(x => x.id === s.folder) || { aktif: true }).aktif).reduce((a, s) => a + (+s.bobot || 0), 0), n = SOALD.length;
+  return '<div class="mp" style="background:var(--teal-l,#e8f5f2)"><b>🎯 Poin soal</b><div class="row2" style="margin-top:6px"><button class="tb' + (m.poinManual ? '' : ' xls') + '" onclick="poinMode(\'' + mid + '\',false)">' + (m.poinManual ? 'Otomatis sama rata' : '✓ Otomatis sama rata') + '</button><button class="tb' + (m.poinManual ? ' xls' : '') + '" onclick="poinMode(\'' + mid + '\',true)">' + (m.poinManual ? '✓ Atur manual per soal' : 'Atur manual per soal') + '</button>' +
+    (m.poinManual ? '<button class="tb" onclick="poinRata(\'' + mid + '\')">⚖ Samakan semua (total 100)</button>' : '') + '</div><small>' +
+    (m.poinManual ? 'Total poin semua soal yang dipakai: <b>' + fmtPoin(tot) + '</b>. Nilai = poin yang diperoleh ÷ total poin × 100. Poin tiap soal diatur di tombol Ubah.' : 'Tiap soal bernilai sama (100 ÷ jumlah soal' + (n ? ' = ' + fmtPoin(100 / n) + ' poin' : '') + '). Pilih "Atur manual" bila ada soal yang bobotnya lebih besar.') + '</small></div>';
+}
+async function poinMode(mid, man) {
+  const m = MAPELD.find(x => x.id === mid); if (!m || !!m.poinManual === man) return;
+  if (!confirm(man ? 'Atur poin manual? Semua soal mulai dengan poin sama (total 100), lalu Bapak/Ibu bisa mengubah per soal.' : 'Kembali ke otomatis? Poin semua soal disamakan lagi.')) return;
+  try { const r = await api('mapel_simpan', { mapel: mid, poinManual: man }); if (!r.ok) return pesan(r.msg); MAPELD = r.mapel; await poinSegar(mid); } catch (e) { pesan(e.message); }
+}
+async function poinRata(mid) {
+  if (!confirm('Samakan poin semua soal (total 100)? Poin yang sudah Bapak/Ibu atur akan diganti.')) return;
+  try { const r = await api('poin_rata', { mapel: mid }); if (!r.ok) return pesan(r.msg); MAPELD = r.mapel; await poinSegar(mid); } catch (e) { pesan(e.message); }
+}
+async function poinSegar(mid) { const r = await api('soal_daftar', { mapel: mid }); if (r.ok) setSoal(r); soalUI(mid); }
 function soalBaris(mid, s) {
-  return '<div class="sl"><span class="sn">' + s.no + '</span><div class="sb"><div>' + (s.stimulus ? '<em class="sg">[bacaan]</em> ' : '') + ringkasSoal(s.soal) + '</div><small><i class="jn">' + JN[s.jenis || 'pg'] + '</i> · Kunci: <b>' + esc(kunciTampil(s)) + '</b></small></div>' +
+  return '<div class="sl"><span class="sn">' + s.no + '</span><div class="sb"><div>' + (s.stimulus ? '<em class="sg">[bacaan]</em> ' : '') + ringkasSoal(s.soal) + '</div><small><i class="jn">' + JN[s.jenis || 'pg'] + '</i>' + (poinManual(mid) ? ' · <b>' + fmtPoin(s.bobot) + ' poin</b>' : '') + ' · Kunci: <b>' + esc(kunciTampil(s)) + '</b></small></div>' +
     '<div class="sa"><button class="tb" onclick="soalForm(\'' + mid + '\',' + s.id + ')">Ubah</button><button class="tb" onclick="soalHapus(\'' + mid + '\',' + s.id + ')">Hapus</button>' +
     '<select class="in s" style="max-width:150px;padding:6px" onchange="soalPindah(\'' + mid + '\',' + s.id + ',this.value)"><option value="">Pindah ke…</option>' + (s.folder ? '<option value="root">📄 Di luar folder</option>' : '') +
     FOLDERD.filter(f => f.id !== s.folder).map(f => '<option value="' + f.id + '">📂 ' + esc(f.nama) + '</option>').join('') + '</select></div></div>';
@@ -1511,7 +1530,7 @@ function soalUI(mid) {
   const kartu = f ? '' : '<div class="fgrid">' + FOLDERD.map(x => '<div class="fcard' + (x.aktif ? '' : ' off') + '" onclick="CURF=\'' + x.id + '\';soalUI(\'' + mid + '\')"><div class="fi">📂</div><b>' + esc(x.nama) + '</b><small>' + x.n + ' soal · ' + (x.aktif ? 'dipakai ujian' : 'tidak dipakai') + '</small></div>').join('') +
     '<div class="fcard fnew" onclick="folderBaru(\'' + mid + '\')"><div class="fi">＋</div><b>Folder baru</b></div></div>';
   panel('Soal: ' + m.nama + (f ? ' › ' + f.nama : ''),
-    jalur + bar + kartu +
+    jalur + bar + (f ? '' : poinBar(mid)) + kartu +
     '<div class="row2"><button class="tb xls" onclick="soalForm(\'' + mid + '\')">+ Tambah soal' + (f ? ' ke folder ini' : '') + '</button><button class="tb" onclick="imporForm(\'' + mid + '\')">📥 Impor dari berkas Word, PDF, foto</button><button class="tb" onclick="salinPanel(\'' + mid + '\')">📚 Salin dari mapel lain</button></div><div id="pnMsg" class="pm"></div>' +
     '<p class="hl">' + (f ? isi.length + ' soal di folder ini. ' : (FOLDERD.length ? 'Soal di luar folder: ' + isi.length + '. ' : SOALD.length + ' soal. ')) + 'Ujian memakai <b>' + pakai + '</b> dari ' + SOALD.length + ' soal (soal di folder yang dicentang "Dipakai di ujian" dan soal di luar folder). Siswa tidak pernah melihat kunci jawaban.</p>' +
     (isi.map(s => soalBaris(mid, s)).join('') || '<div class="kosong">' + (f ? 'Folder ini masih kosong.' : (FOLDERD.length ? 'Tidak ada soal di luar folder.' : 'Belum ada soal.')) + '</div>'),
@@ -1552,7 +1571,7 @@ function soalForm(mid, sid) {
     [0, 1, 2, 3, 4, 5].map(i => '<div class="row2" style="margin:4px 0"><b style="min-width:20px">' + (i + 1) + '</b><input class="in s" id="qml' + i + '" placeholder="Kiri ' + (i + 1) + '" value="' + esc(j === 'mj' ? (s.opsi || [])[i] || '' : '') + '" style="flex:1"><span>↔</span><input class="in s" id="qmr' + i + '" placeholder="Pasangan ' + (i + 1) + '" value="' + esc(j === 'mj' ? (s.opsi || [])[(s.opsi || []).length / 2 + i] || '' : '') + '" style="flex:1"></div>').join('') + '</div>' +
     '<div id="qBS" style="display:none"><label class="fl">Pernyataan di atas…</label><label class="ck"><input type="radio" name="qbs" value="A"' + (j === 'bs' && kj === 'A' ? ' checked' : '') + '> Benar</label><label class="ck"><input type="radio" name="qbs" value="B"' + (j === 'bs' && kj === 'B' ? ' checked' : '') + '> Salah</label></div>' +
     '<div id="qIS" style="display:none"><label class="fl">Jawaban yang diterima (satu jawaban per baris; huruf besar-kecil dan spasi berlebih diabaikan)</label><textarea class="in s" id="qIsi" rows="3" placeholder="Contoh:&#10;42&#10;empat puluh dua">' + esc(j === 'is' ? kj.split('|').join('\n') : '') + '</textarea></div>' +
-    '<div id="qUR" style="display:none"><label class="fl">Skor maksimal soal ini (1 sampai 100)</label><input class="in s" id="qMaks" type="number" min="1" max="100" style="max-width:140px" value="' + esc(j === 'ur' ? (s.bobot || 10) : 10) + '">' +
+    '<div id="qUR" style="display:none"><div id="qMaksBox"' + (poinManual(mid) ? ' style="display:none"' : '') + '><label class="fl">Skor maksimal soal ini (1 sampai 100)</label><input class="in s" id="qMaks" type="number" min="1" max="100" style="max-width:140px" value="' + esc(j === 'ur' ? (s.bobot || 10) : 10) + '"></div>' +
     '<label class="fl">Pedoman penilaian / jawaban yang diharapkan (hanya terlihat oleh guru)</label><textarea class="in s" id="qPed" rows="3" placeholder="Contoh: penguapan, pembentukan awan, hujan">' + esc(j === 'ur' ? kj : '') + '</textarea>' +
     '<p class="hl">Jawaban siswa dinilai guru lewat tombol Nilai uraian di rekap. Nilai akhir = (jumlah benar + skor uraian dibagi skor maksimalnya) dibagi jumlah soal × 100.</p></div>' +
     '<label class="fl">Pembahasan (opsional; tampil ke siswa hanya setelah guru membuka pembahasan)</label><textarea class="in s" id="qBhs" rows="3" maxlength="2000" placeholder="Contoh: 2 + 2 = 4, jadi jawabannya B.">' + esc(s.bahas || '') + '</textarea>' +
@@ -1561,7 +1580,7 @@ function soalForm(mid, sid) {
     '<div class="row2"><button class="tb" type="button" onclick="$(\'qAud\').click()">🎧 Sisipkan audio (MP3, M4A)</button><button class="tb" type="button" id="qRekBtn" onclick="rekamSuara()">🎙 Rekam suara</button><input type="file" id="qAud" accept="audio/*" class="hidden" onchange="unggahAudio(this)"></div><div id="qRek"></div>' +
     '<p class="hl">Audio untuk soal mendengarkan (misalnya Bahasa Indonesia atau bahasa daerah). Klik dulu kolom tempat audio (biasanya kolom bacaan), lalu sisipkan atau rekam sendiri. Maksimal sekitar 1 menit per audio. Siswa memutar audio sesuai batas yang dipilih.</p>' +
     '<p class="hl">Klik dulu kolom tempat gambar (bacaan, pertanyaan, atau salah satu pilihan), lalu tekan Sisipkan gambar. Gambar otomatis diperkecil. Alamat gambar dari internet juga bisa: tulis <b>[img:https://...]</b>.</p>' +
-    '<p class="hl">Semua soal pilihan berbobot sama. Nilai = jumlah benar dibagi jumlah soal × 100.</p>' +
+    (poinManual(mid) ? '<label class="fl">🎯 Poin soal ini (boleh desimal, misalnya 2,5)</label><input class="in s" id="qPoin" type="text" inputmode="decimal" style="max-width:140px" value="' + esc(sid ? (s.bobot || 1) : (SOALD.length ? Math.round(100 / (SOALD.length + 1) * 100) / 100 : 100)) + '"><p class="hl">Poin soal ini mengikuti pengaturan "Atur manual". Nilai = poin yang diperoleh ÷ total poin semua soal × 100. Untuk soal uraian, poin ini adalah skor maksimalnya. Total poin bisa dilihat dan disamakan lagi di halaman daftar soal.</p>' : '<p class="hl">Poin soal diatur otomatis sama rata: nilai = jumlah benar ÷ jumlah soal × 100. Ingin poin tiap soal berbeda? Buka daftar soal, lalu pilih "Atur manual per soal" pada kotak 🎯 Poin soal.</p>') +
     '<div id="pnMsg" class="pm"></div><div class="row2"><button class="tb xls" onclick="soalSimpan(\'' + mid + '\',' + (sid || 'null') + ')">Simpan soal</button></div>', 'soalUI(\'' + mid + '\')');
   ubahJenis(n);
 }
@@ -1597,6 +1616,7 @@ async function soalSimpan(mid, sid) {
     if (j === 'pg') { const k = document.querySelector('input[name=qk]:checked'); x.kunci = k ? k.value : ''; }
     else x.kunci = [].slice.call(document.querySelectorAll('input[name=qkj]:checked')).map(c => c.value).join('');
   }
+  if (poinManual(mid)) { const pn = +String(val('qPoin')).replace(',', '.'); if (!(pn > 0) || pn > 1000) return pesan('Isi poin soal antara 0,01 sampai 1000.'); x.bobot = pn; }
   if (sid) x.id = sid;
   try { const r = await api('soal_simpan', { mapel: mid, soal: x }); if (!r.ok) return pesan(r.msg); JENIS_AKHIR = j; setSoal(r); CURF = val('qFolder') || ''; await refreshMapel(); soalUI(mid); } catch (e) { pesan(e.message); }
 }
