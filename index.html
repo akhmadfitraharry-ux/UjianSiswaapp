@@ -1398,7 +1398,7 @@ function mapelUI() {
       '<small>' + m.jumlahSoal + ' soal' + (m.soalUjian !== m.jumlahSoal ? ' (' + m.soalUjian + ' dipakai ujian)' : '') + ' · ' + m.jumlahToken + ' token · ' + m.durasi + ' menit<br>' + (m.bukaTeks ? 'Buka ' + esc(m.bukaTeks) : 'Buka: kapan saja') + ' · ' + (m.tutupTeks ? 'Tutup ' + esc(m.tutupTeks) : 'Tutup: tidak dibatasi') + '</small>' +
       '<div style="margin:8px 0">' + (m.folder || []).map(f => '<div class="subf" onclick="soalPanel(\'' + m.id + '\',\'' + f.id + '\')"><span>📂 ' + esc(f.nama) + ' <small>· ' + f.n + ' soal' + (f.aktif ? '' : ' · tidak dipakai ujian') + '</small></span><small>Buka ›</small></div>').join('') + '<div class="subf" onclick="folderBaru(\'' + m.id + '\')" style="border-style:dashed;color:var(--teal-d)"><span>＋ Folder baru</span></div></div>' +
       '<div class="row2"><button class="tb xls" onclick="soalPanel(\'' + m.id + '\')">✏ Soal</button><button class="tb" onclick="pratinjau(\'' + m.id + '\')">👁 Coba soal</button><button class="tb" onclick="jadwalForm(\'' + m.id + '\')">🗓 Jadwal &amp; nama</button><button class="tb' + (m.bahasBuka ? ' xls' : '') + '" onclick="bahasToggle(\'' + m.id + '\',' + (!m.bahasBuka) + ')">' + (m.bahasBuka ? '💡 Pembahasan: DIBUKA (tutup)' : '💡 Buka pembahasan') + '</button></div>' +
-      '<div class="row2"><button class="tb" onclick="tokenBuat(\'' + m.id + '\')">🎟 Buat token</button><button class="tb xls" onclick="expKartu(MAPELD.find(x => x.id === \'' + m.id + '\').nama)">🖨 Cetak token</button><button class="tb" onclick="kartuPeserta(MAPELD.find(x => x.id === \'' + m.id + '\').nama)">🎫 Kartu per siswa</button><button class="tb" onclick="mapelHapus(\'' + m.id + '\')">🗑</button></div></details>').join('') ||
+      '<div class="row2"><button class="tb xls" onclick="tokenPanel(\'' + m.id + '\')">🎟 Token, cetak &amp; hapus</button><button class="tb" onclick="mapelHapus(\'' + m.id + '\')">🗑</button></div></details>').join('') ||
       '<div class="kosong">Belum ada mata pelajaran.</div>'));
   isiFolderTujuan();
 }
@@ -1429,10 +1429,54 @@ async function simpanJadwal(id) {
     if (!r.ok) return pesan(r.msg); MAPELD = r.mapel; mapelUI(); muatHasil();
   } catch (e) { pesan(e.message); }
 }
-async function tokenBuat(id) {
-  const m = MAPELD.find(x => x.id === id), n = prompt('Buat berapa token untuk ' + m.nama + '? (satu token untuk satu siswa)', '40'); if (n === null) return;
-  try { const r = await api('token_buat', { mapel: id, jumlah: n }); if (!r.ok) return pesan(r.msg); const r2 = await api('mapel_daftar'); MAPELD = r2.mapel; mapelUI(); pesan(r.msg + ' Tekan Cetak token pada mapel ini untuk mencetak kartunya.', true); muatHasil(); } catch (e) { pesan(e.message); }
+/* ---------- Token per mapel / sub folder: buat, cetak, hapus ---------- */
+let TKL = [], TK_PILIH = {}, TK_F = '';
+async function tokenPanel(mid, fid) {
+  if (fid !== undefined) TK_F = fid;
+  const m = MAPELD.find(x => x.id === mid); if (!m) return;
+  if (TK_F && !(m.folder || []).some(f => f.id === TK_F)) TK_F = '';
+  try { const r = await api('tokenList', {}); if (!r.ok) return alert(r.msg); TKL = r.token.filter(x => x.mapel === m.nama); } catch (e) { return alert('Gagal menghubungi server.'); }
+  tokenUI(mid);
 }
+function tkFolderNama(m) { const f = (m.folder || []).find(x => x.id === TK_F); return f ? f.nama : ''; }
+function tokenUI(mid) {
+  const m = MAPELD.find(x => x.id === mid), fn = tkFolderNama(m), list = TKL.filter(x => (x.folder || '') === fn);
+  const kosong = list.filter(x => x.status === 'Belum').length, pilih = Object.keys(TK_PILIH).filter(t => list.some(x => x.token === t)).length;
+  panel('Token: ' + m.nama + (fn ? ' › ' + fn : ''),
+    '<p class="hl">Pilih dulu soal mana yang dipakai token ini. Token untuk sub folder hanya memuat soal folder itu, sehingga satu mapel bisa dipakai berkali-kali (mis. Bab 1, Bab 2) dengan token berbeda.</p>' +
+    '<label class="fl">Token untuk soal:</label><select class="in s" id="tkF" onchange="TK_PILIH={};tokenPanel(\'' + mid + '\',this.value)"><option value="">Semua soal yang dipakai ujian (' + m.soalUjian + ' soal)</option>' +
+    (m.folder || []).map(f => '<option value="' + f.id + '"' + (f.id === TK_F ? ' selected' : '') + '>📂 ' + esc(f.nama) + ' (' + f.n + ' soal)</option>').join('') + '</select>' +
+    '<div class="row2"><button class="tb" onclick="tkBuat(\'' + mid + '\')">🎟 Buat token</button><button class="tb xls" onclick="tkKartu(\'' + mid + '\')">🎫 Cetak kartu bernama siswa</button><button class="tb" onclick="tkCetak(\'' + mid + '\')">🖨 Cetak token kosong</button></div>' +
+    '<p class="hl">Kartu bernama: tiap siswa dari daftar kelas mendapat satu token dengan namanya tercetak (isi dulu daftar siswa di Pengaturan kelas). Token kosong: kartu dengan garis nama untuk ditulis tangan.</p><div id="pnMsg" class="pm"></div>' +
+    '<div class="mp"><div class="mh"><b>Daftar token' + (fn ? ' ' + esc(fn) : '') + '</b><small>' + list.length + ' token · ' + kosong + ' belum dipakai</small></div>' +
+    (list.length ? '<div class="row2"><button class="tb" onclick="tkPilihSemua(\'' + mid + '\')">☑ Pilih semua yang belum dipakai</button><button class="tb" onclick="TK_PILIH={};tokenUI(\'' + mid + '\')">Batal pilih</button>' +
+      '<button class="tb" id="tkHpsBtn" style="color:#b91c1c" onclick="tkHapusPilih(\'' + mid + '\')">🗑 Hapus yang dipilih (' + pilih + ')</button></div>' : '') +
+    (list.map(x => '<label class="sl" style="display:flex;gap:10px;align-items:center;padding:8px 0;cursor:' + (x.status === 'Belum' ? 'pointer' : 'default') + '"><input type="checkbox" ' + (x.status === 'Belum' ? '' : 'disabled ') + (TK_PILIH[x.token] ? 'checked ' : '') + 'onchange="tkCek(\'' + x.token + '\',this.checked,\'' + mid + '\')"><span style="font-family:monospace;font-weight:700;min-width:70px">' + esc(x.token) + '</span><span style="flex:1">' + (x.untuk ? esc(x.untuk) : '<small style="color:var(--muted)">(belum bernama)</small>') + '</span><small>' + esc(x.status) + '</small></label>').join('') || '<div class="kosong">Belum ada token' + (fn ? ' untuk folder ini' : '') + '. Tekan Buat token atau Cetak kartu bernama.</div>') +
+    '</div>' +
+    (kosong ? '<div class="row2"><button class="tb" style="color:#b91c1c" onclick="tkHapusKosong(\'' + mid + '\')">🗑 Hapus semua token kosong' + (fn ? ' folder ini' : ' (tanpa folder)') + ' (' + kosong + ')</button></div><p class="hl">Token yang sudah dipakai atau sedang dipakai siswa tidak ikut terhapus, dan nilai yang sudah masuk tetap aman.</p>' : ''),
+    'mapelUI()');
+}
+function tkCek(t, v, mid) { if (v) TK_PILIH[t] = 1; else delete TK_PILIH[t]; const b = $('tkHpsBtn'); if (b) b.textContent = '🗑 Hapus yang dipilih (' + Object.keys(TK_PILIH).length + ')'; }
+function tkPilihSemua(mid) { const m = MAPELD.find(x => x.id === mid), fn = tkFolderNama(m); TKL.filter(x => (x.folder || '') === fn && x.status === 'Belum').forEach(x => { TK_PILIH[x.token] = 1; }); tokenUI(mid); }
+async function tkSegar(mid, msg) { const r2 = await api('mapel_daftar'); if (r2.ok) MAPELD = r2.mapel; await tokenPanel(mid); if (msg) pesan(msg, true); muatHasil(); }
+async function tkBuat(mid) {
+  const m = MAPELD.find(x => x.id === mid), fn = tkFolderNama(m), n = prompt('Buat berapa token untuk ' + m.nama + (fn ? ' › ' + fn : '') + '? (satu token untuk satu siswa)', '40'); if (n === null) return;
+  try { const r = await api('token_buat', { mapel: mid, jumlah: n, folder: TK_F }); if (!r.ok) return pesan(r.msg); await tkSegar(mid, r.msg); } catch (e) { pesan(e.message); }
+}
+async function tkHapusPilih(mid) {
+  const m = MAPELD.find(x => x.id === mid), fn = tkFolderNama(m), t = Object.keys(TK_PILIH).filter(k => TKL.some(x => x.token === k && (x.folder || '') === fn));
+  if (!t.length) return pesan('Centang dulu token yang mau dihapus.');
+  if (!confirm('Hapus ' + t.length + ' token yang dipilih?')) return;
+  try { const r = await api('token_hapus', { token: t }); if (!r.ok) return pesan(r.msg); TK_PILIH = {}; await tkSegar(mid, r.msg); } catch (e) { pesan(e.message); }
+}
+async function tkHapusKosong(mid) {
+  const m = MAPELD.find(x => x.id === mid), fn = tkFolderNama(m);
+  if (!confirm('Hapus semua token yang belum dipakai' + (fn ? ' untuk folder ' + fn : ' (yang tidak terikat folder)') + '?')) return;
+  try { const r = await api('token_hapus', { mapel: mid, folder: TK_F }); if (!r.ok) return pesan(r.msg); TK_PILIH = {}; await tkSegar(mid, r.msg); } catch (e) { pesan(e.message); }
+}
+function tkCetak(mid) { const m = MAPELD.find(x => x.id === mid); expKartu(m.nama, tkFolderNama(m)); }
+function tkKartu(mid) { const m = MAPELD.find(x => x.id === mid); kartuPeserta(m.nama, TK_F); }
+async function tokenBuat(id) { tokenPanel(id); }
 async function mapelHapus(id) {
   const m = MAPELD.find(x => x.id === id), k = prompt('Menghapus "' + m.nama + '" juga menghapus soal dan tokennya.\nKetik HAPUS untuk melanjutkan:'); if (k === null) return;
   try { const r = await api('mapel_hapus', { mapel: id, konfirmasi: k }); if (!r.ok) return pesan(r.msg); MAPELD = r.mapel; mapelUI(); muatHasil(); } catch (e) { pesan(e.message); }
@@ -1492,7 +1536,7 @@ async function soalBaruDi(mode) {
   if (mode === 'tulis') soalForm(mid); else if (mode === 'impor') imporForm(mid); else if (mode === 'salin') salinPanel(mid); else soalUI(mid);
 }
 async function soalPanel(mid, fid) {
-  MAPEL_TUJUAN = mid; CURF = fid || '';
+  MAPEL_TUJUAN = mid; CURF = fid || ''; SOAL_MODE = false; SOAL_SEL = {};
   try { const r = await api('soal_daftar', { mapel: mid }); if (!r.ok) return alert(r.msg); setSoal(r); soalUI(mid); } catch (e) { alert(e.message); }
 }
 const ringkasSoal = t => esc(String(t).replace(/\[(?:img|aud):[^\]]*\]/g, m => m[1] === 'a' ? '[🎧 audio]' : '[gambar]').slice(0, 140));
@@ -1515,8 +1559,18 @@ async function poinRata(mid) {
   try { const r = await api('poin_rata', { mapel: mid }); if (!r.ok) return pesan(r.msg); MAPELD = r.mapel; await poinSegar(mid); } catch (e) { pesan(e.message); }
 }
 async function poinSegar(mid) { const r = await api('soal_daftar', { mapel: mid }); if (r.ok) setSoal(r); soalUI(mid); }
+let SOAL_MODE = false, SOAL_SEL = {};
+function soalCek(id, v, mid) { if (v) SOAL_SEL[id] = 1; else delete SOAL_SEL[id]; const b = $('sHpsBtn'); if (b) b.textContent = '🗑 Hapus yang dipilih (' + Object.keys(SOAL_SEL).length + ')'; }
+function soalMode(mid, v) { SOAL_MODE = v; SOAL_SEL = {}; soalUI(mid); }
+function soalSemua(mid) { const f = CURF ? FOLDERD.find(x => x.id === CURF) : null; SOALD.filter(s => f ? s.folder === f.id : !s.folder).forEach(s => { SOAL_SEL[s.id] = 1; }); soalUI(mid); }
+async function soalHapusPilih(mid) {
+  const ids = Object.keys(SOAL_SEL).map(Number).filter(i => SOALD.some(s => s.id === i));
+  if (!ids.length) return pesan('Centang dulu soal yang mau dihapus.');
+  if (!confirm('Hapus ' + ids.length + ' soal yang dipilih? Soal yang dihapus tidak bisa dikembalikan.')) return;
+  try { const r = await api('soal_hapus', { mapel: mid, ids }); if (!r.ok) return pesan(r.msg); setSoal(r); await refreshMapel(); SOAL_SEL = {}; SOAL_MODE = false; soalUI(mid); } catch (e) { pesan(e.message); }
+}
 function soalBaris(mid, s) {
-  return '<div class="sl"><span class="sn">' + s.no + '</span><div class="sb"><div>' + (s.stimulus ? '<em class="sg">[bacaan]</em> ' : '') + ringkasSoal(s.soal) + '</div><small><i class="jn">' + JN[s.jenis || 'pg'] + '</i>' + (poinManual(mid) ? ' · <b>' + fmtPoin(s.bobot) + ' poin</b>' : '') + ' · Kunci: <b>' + esc(kunciTampil(s)) + '</b></small></div>' +
+  return '<div class="sl">' + (SOAL_MODE ? '<input type="checkbox" style="width:22px;height:22px;margin-right:8px;flex:none" ' + (SOAL_SEL[s.id] ? 'checked ' : '') + 'onchange="soalCek(' + s.id + ',this.checked,\'' + mid + '\')">' : '') + '<span class="sn">' + s.no + '</span><div class="sb"><div>' + (s.stimulus ? '<em class="sg">[bacaan]</em> ' : '') + ringkasSoal(s.soal) + '</div><small><i class="jn">' + JN[s.jenis || 'pg'] + '</i>' + (poinManual(mid) ? ' · <b>' + fmtPoin(s.bobot) + ' poin</b>' : '') + ' · Kunci: <b>' + esc(kunciTampil(s)) + '</b></small></div>' +
     '<div class="sa"><button class="tb" onclick="soalForm(\'' + mid + '\',' + s.id + ')">Ubah</button><button class="tb" onclick="soalHapus(\'' + mid + '\',' + s.id + ')">Hapus</button>' +
     '<select class="in s" style="max-width:150px;padding:6px" onchange="soalPindah(\'' + mid + '\',' + s.id + ',this.value)"><option value="">Pindah ke…</option>' + (s.folder ? '<option value="root">📄 Di luar folder</option>' : '') +
     FOLDERD.filter(f => f.id !== s.folder).map(f => '<option value="' + f.id + '">📂 ' + esc(f.nama) + '</option>').join('') + '</select></div></div>';
@@ -1533,6 +1587,7 @@ function soalUI(mid) {
     jalur + bar + (f ? '' : poinBar(mid)) + kartu +
     '<div class="row2"><button class="tb xls" onclick="soalForm(\'' + mid + '\')">+ Tambah soal' + (f ? ' ke folder ini' : '') + '</button><button class="tb" onclick="imporForm(\'' + mid + '\')">📥 Impor dari berkas Word, PDF, foto</button><button class="tb" onclick="salinPanel(\'' + mid + '\')">📚 Salin dari mapel lain</button></div><div id="pnMsg" class="pm"></div>' +
     '<p class="hl">' + (f ? isi.length + ' soal di folder ini. ' : (FOLDERD.length ? 'Soal di luar folder: ' + isi.length + '. ' : SOALD.length + ' soal. ')) + 'Ujian memakai <b>' + pakai + '</b> dari ' + SOALD.length + ' soal (soal di folder yang dicentang "Dipakai di ujian" dan soal di luar folder). Siswa tidak pernah melihat kunci jawaban.</p>' +
+    (isi.length ? (SOAL_MODE ? '<div class="row2"><button class="tb" onclick="soalSemua(\'' + mid + '\')">☑ Pilih semua</button><button class="tb" id="sHpsBtn" style="color:#b91c1c" onclick="soalHapusPilih(\'' + mid + '\')">🗑 Hapus yang dipilih (' + Object.keys(SOAL_SEL).filter(i => isi.some(s => s.id === +i)).length + ')</button><button class="tb" onclick="soalMode(\'' + mid + '\',false)">Selesai</button></div>' : '<div class="row2"><button class="tb" onclick="soalMode(\'' + mid + '\',true)">☑ Pilih soal untuk dihapus</button></div>') : '') +
     (isi.map(s => soalBaris(mid, s)).join('') || '<div class="kosong">' + (f ? 'Folder ini masih kosong.' : (FOLDERD.length ? 'Tidak ada soal di luar folder.' : 'Belum ada soal.')) + '</div>'),
     f ? 'CURF=\'\';soalUI(\'' + mid + '\')' : 'mapelUI()');
 }
@@ -2045,7 +2100,7 @@ async function cadanganPulih() {
 async function muatHasil() {
   const r = await api('hasil', {});
   if (!r.ok) { alert(r.msg); return; }
-  HASIL = r.hasil; window._mengerjakan = r.mengerjakan; window._kkm = r.kkm || {}; window._kkmDef = r.kkmDef == null ? 70 : r.kkmDef; window._mapelList = r.mapelList || []; window._durasi = {}; (r.jadwal || []).forEach(j => { window._durasi[j.mapel] = j.durasi; }); window._siswaList = r.siswa || []; isiMapel(r.mapelList); jadwalUI(r.jadwal, r.otomatis); tabel(); muatPantau();
+  HASIL = r.hasil; window._hasilN = r.hasil.length; window._mengerjakan = r.mengerjakan; window._kkm = r.kkm || {}; window._kkmDef = r.kkmDef == null ? 70 : r.kkmDef; window._mapelList = r.mapelList || []; window._durasi = {}; (r.jadwal || []).forEach(j => { window._durasi[j.mapel] = j.durasi; }); window._siswaList = r.siswa || []; isiMapel(r.mapelList); jadwalUI(r.jadwal, r.otomatis); tabel(); muatPantau();
 }
 
 /* ---------- Analisis soal ---------- */
@@ -2094,13 +2149,14 @@ function analisisCSV() {
 /* ---------- Pantau ujian langsung ---------- */
 let PANTAU = [], PANTAU_AT = 0, PANTAU_T = null;
 const fmtS = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), d = s % 60; return (h ? h + ':' : '') + ('0' + m).slice(-2) + ':' + ('0' + d).slice(-2); };
+let HASIL_SIBUK = false;
 async function muatPantau() {
   if (!SESI || !KELAS_ID) return;
-  try { const r = await api('pantau', {}); if (r.ok) { PANTAU = r.daftar; PANTAU_AT = Date.now(); pantauUI(); } } catch (e) { $('aPantau').dataset.err = '1'; }
+  try { const r = await api('pantau', {}); if (r.ok) { PANTAU = r.daftar; PANTAU_AT = Date.now(); pantauUI(); if (window._hasilN != null && r.hasilN !== window._hasilN && !HASIL_SIBUK) { HASIL_SIBUK = true; try { await muatHasil(); } finally { HASIL_SIBUK = false; } } } } catch (e) { $('aPantau').dataset.err = '1'; }
 }
 function pantauUI() {
   const L = PANTAU;
-  $('aPantau').innerHTML = '<div class="pt"><b>Sedang mengerjakan: ' + L.length + ' siswa</b><span>diperbarui otomatis tiap 15 detik</span></div>' +
+  $('aPantau').innerHTML = '<div class="pt"><b>Sedang mengerjakan: ' + L.length + ' siswa</b><span>diperbarui otomatis tiap beberapa detik; nilai baru langsung masuk rekap</span></div>' +
     (L.length ? '<div class="pl">' + L.map((x, i) => {
       const pct = x.total ? Math.min(100, Math.round(x.terjawab / x.total * 100)) : 0;
       const diam = x.simpan !== null && x.simpan > 90;
@@ -2125,7 +2181,7 @@ async function tambahWkt(i) {
 }
 function mulaiPantau() {
   muatPantau(); clearInterval(PANTAU_T);
-  PANTAU_T = setInterval(() => { tickPantau(); if (Date.now() - PANTAU_AT >= 15000 && !document.hidden) muatPantau(); }, 1000);
+  PANTAU_T = setInterval(() => { tickPantau(); if (Date.now() - PANTAU_AT >= 6000 && !document.hidden) muatPantau(); }, 1000);
 }
 
 function jadwalUI(list, otomatis) {
@@ -2177,14 +2233,15 @@ function salinLink() {
 }
 
 /* ---------- Kartu token (PDF, siap dipotong) ---------- */
-async function expKartu(nm) {
+async function expKartu(nm, fnm) {
   const m = (typeof nm === 'string' && nm) ? nm : $('aMapel').value;
   if (!m) return alert('Pilih dulu satu mata pelajaran pada kotak "Semua mata pelajaran", lalu tekan Kartu token.');
   if (!window.jspdf) return alert('Pustaka PDF belum termuat. Periksa koneksi internet lalu coba lagi.');
   let r; try { r = await api('tokenList', {}); } catch (e) { return alert('Gagal menghubungi server.'); }
   if (!r.ok) return alert(r.msg);
-  let list = r.token.filter(x => x.mapel === m && x.status === 'Belum');
-  if (!list.length) return alert('Tidak ada token kosong untuk ' + m + '. Tekan Buat token dulu.');
+  const fn = fnm || '', judulM = m + (fn ? ' › ' + fn : '');
+  let list = r.token.filter(x => x.mapel === m && x.status === 'Belum' && (x.folder || '') === fn && !x.untuk);
+  if (!list.length) return alert('Tidak ada token kosong untuk ' + judulM + '. Tekan Buat token dulu.');
   const n = parseInt(prompt('Berapa kartu yang dicetak? (tersedia ' + list.length + ' token kosong)', String(Math.min(list.length, 36))), 10);
   if (!(n > 0)) return; list = list.slice(0, n);
   const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -2195,14 +2252,14 @@ async function expKartu(nm) {
     doc.setDrawColor(150); doc.setLineDashPattern([1.2, 1.2], 0); doc.rect(x, y, W, H - 1.5); doc.setLineDashPattern([], 0);
     doc.setTextColor(15, 118, 110); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
     doc.text(String(CFG.judul || 'Ujian').slice(0, 44), x + 4, y + 6.5);
-    doc.setTextColor(30); doc.setFontSize(12); doc.text(m, x + 4, y + 13);
+    doc.setTextColor(30); doc.setFontSize(12); doc.text(judulM.slice(0, 46), x + 4, y + 13);
     doc.setFont('courier', 'bold'); doc.setFontSize(24); doc.setTextColor(15, 118, 110); doc.text(t.token, x + W - 4, y + 25, { align: 'right' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(110); doc.text('TOKEN', x + 4, y + 25);
     doc.setTextColor(30); doc.setFontSize(9); doc.text('Nama: ................................................', x + 4, y + 31.5);
     doc.setFontSize(6.5); doc.setTextColor(120); doc.text(String(CFG.sekolah || '') + (link ? ' | ' + link.slice(0, 70) : ''), x + 4, y + 35.5);
     if ((k + 1) % 14 === 0 || k === list.length - 1) { doc.setFontSize(7); doc.text('Design by Akhmad Fitra Harry, S.Pd', X0, 292); }
   });
-  doc.save('Kartu_Token_' + m.replace(/[^\w\-]+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.pdf');
+  doc.save('Kartu_Token_' + judulM.replace(/[^\w\-]+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.pdf');
 }
 
 /* ---------- Nilai uraian, remedial, kartu peserta ---------- */
@@ -2230,12 +2287,12 @@ async function remedial() {
   if (!confirm('Ada ' + rem.length + ' siswa di bawah KKM ' + kkmDari(m) + ':\n' + rem.map(x => x.nama + ' (' + x.nilai + ')').join('\n') + '\n\nBuka ulang token mereka untuk remedial? Nilai lama tetap tercatat di rekap.')) return;
   try { const r = await api('remedial', { mapel: m }); alert(r.msg); muatHasil(); } catch (e) { alert('Gagal menghubungi server.'); }
 }
-async function kartuPeserta(nm) {
+async function kartuPeserta(nm, fid) {
   const m = (typeof nm === 'string' && nm) ? nm : $('aMapel').value;
   if (!window.jspdf) return alert('Pustaka PDF belum termuat. Periksa koneksi internet lalu coba lagi.');
   let mid = '*';
   try { if (m) { const mp = (await api('mapel_daftar')).mapel.find(x => x.nama === m); if (mp) mid = mp.id; } } catch (e) { return alert('Gagal menghubungi server.'); }
-  let r; try { r = await api('kartu', { mapel: mid, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }); } catch (e) { return alert('Gagal menghubungi server.'); }
+  let r; try { r = await api('kartu', { mapel: mid, folder: fid || '', tz: Intl.DateTimeFormat().resolvedOptions().timeZone }); } catch (e) { return alert('Gagal menghubungi server.'); }
   if (!r.ok) return alert(r.msg);
   const list = r.kartu; if (!list.length) return alert('Belum ada mata pelajaran atau siswa.');
   const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -2247,7 +2304,7 @@ async function kartuPeserta(nm) {
     doc.setTextColor(15, 118, 110); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5);
     doc.text('KARTU PESERTA · ' + String(CFG.judul || 'Ujian').slice(0, 38), x + 4, y + 6);
     doc.setTextColor(30); doc.setFontSize(12); doc.text(String(t.siswa).slice(0, 34), x + 4, y + 14);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.text(String(t.mapel).slice(0, 40) + ' · ' + String(CFG.kelas || ''), x + 4, y + 19.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.text((String(t.mapel) + (t.folder ? ' › ' + t.folder : '')).slice(0, 40) + ' · ' + String(CFG.kelas || ''), x + 4, y + 19.5);
     doc.setFontSize(8); doc.setTextColor(110); doc.text('TOKEN', x + 4, y + 30);
     doc.setFont('courier', 'bold'); doc.setFontSize(24); doc.setTextColor(15, 118, 110); doc.text(t.token, x + W - 4, y + 31, { align: 'right' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(60);
@@ -2256,7 +2313,7 @@ async function kartuPeserta(nm) {
     doc.setFontSize(6.5); doc.setTextColor(120); doc.text(String(CFG.sekolah || '') + (link ? ' | ' + link.slice(0, 70) : ''), x + 4, y + 48);
     if ((k + 1) % per === 0 || k === list.length - 1) { doc.setFontSize(7); doc.text('Design by Akhmad Fitra Harry, S.Pd', X0, 292); }
   });
-  doc.save('Kartu_Peserta_' + (m || 'Semua_Mapel').replace(/[^\w\-]+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.pdf');
+  doc.save('Kartu_Peserta_' + ((m || 'Semua_Mapel') + (list[0] && list[0].folder ? '_' + list[0].folder : '')).replace(/[^\w\-]+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.pdf');
 }
 
 async function resetTk() {
