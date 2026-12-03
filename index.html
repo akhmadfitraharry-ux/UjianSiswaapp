@@ -736,7 +736,7 @@ function zoomImg(el) {
 }
 
 let MAPEL = '', CFG = {}, SOAL = [], JAWAB = {}, RAGU = {}, CUR = 0, TOKEN = '', NAMA = '';
-let END = 0, TIMER = null, PEL = 0, DONE = false, HASIL = [];
+let END = 0, TIMER = null, PEL = 0, DONE = false, HASIL = [], PELLOG = [], LEFT = false, LEBAR0 = 0;
 let SIG = '', SV_T = null, SV_HB = null, SV_BUSY = false, SV_KOTOR = false, GAGAL = false;
 
 async function api(action, data = {}) {
@@ -869,12 +869,13 @@ async function lihatBahas(nama, token) {
 function mulai(sisa, draf) {
   try {
     const sv = JSON.parse(localStorage.getItem(kunciSimpan()) || 'null');
-    if (sv) { JAWAB = sv.j || {}; RAGU = sv.r || {}; CUR = Math.min(sv.c || 0, SOAL.length - 1); PEL = sv.p || 0; }
+    if (sv) { JAWAB = sv.j || {}; RAGU = sv.r || {}; CUR = Math.min(sv.c || 0, SOAL.length - 1); PEL = sv.p || 0; PELLOG = sv.l || []; }
   } catch (e) {}
   // Jawaban yang tersimpan di server melengkapi data di HP (mis. pindah HP / data browser terhapus). Data di HP didahulukan.
   if (draf && draf.j) {
     Object.keys(draf.j).forEach(k => { if (!JAWAB[k]) JAWAB[k] = draf.j[k]; });
     PEL = Math.max(PEL, draf.p || 0);
+    if (!PELLOG.length && draf.l) PELLOG = String(draf.l).split(' | ').filter(Boolean);
   }
   $('vLogin').classList.add('hidden'); $('vExam').classList.remove('hidden');
   $('xJudul').textContent = (CFG.judul || 'Ujian') + ' - ' + MAPEL;
@@ -883,7 +884,13 @@ function mulai(sisa, draf) {
   END = Date.now() + sisa * 1000;
   mulaiPemantau(); tick(); render(); SV_KOTOR = true; kirimDraf();
   window.addEventListener('beforeunload', e => { if (!DONE) { e.preventDefault(); e.returnValue = ''; } });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pelanggaran(); else kirimDraf(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pergi('Membuka aplikasi / tab lain'); else { kembali(); kirimDraf(); } });
+  window.addEventListener('pagehide', () => pergi('Meninggalkan halaman ujian'));
+  window.addEventListener('blur', () => setTimeout(() => { if (!document.hidden && !document.hasFocus()) pergi('Membuka panel notifikasi / senter / pop-up / aplikasi melayang'); }, 700));
+  window.addEventListener('focus', kembali);
+  LEBAR0 = window.innerWidth;
+  window.addEventListener('orientationchange', () => setTimeout(() => { LEBAR0 = window.innerWidth; }, 600));
+  window.addEventListener('resize', () => { if (LEBAR0 && window.innerWidth < LEBAR0 * 0.75) { LEBAR0 = window.innerWidth; pergi('Layar dikecilkan / split-screen / jendela melayang'); } });
   window.addEventListener('online', () => { if (GAGAL && !DONE) kirim(); else kirimDraf(); });
   document.addEventListener('keydown', e => {
     if (DONE || $('modal').innerHTML) return;
@@ -896,7 +903,7 @@ function mulai(sisa, draf) {
 }
 const simpan = () => {
   if (PRAT) return;
-  try { localStorage.setItem(kunciSimpan(), JSON.stringify({ j: JAWAB, r: RAGU, c: CUR, p: PEL })); } catch (e) {}
+  try { localStorage.setItem(kunciSimpan(), JSON.stringify({ j: JAWAB, r: RAGU, c: CUR, p: PEL, l: PELLOG })); } catch (e) {}
   if (!DONE) { SV_KOTOR = true; setSt('tunda'); clearTimeout(SV_T); SV_T = setTimeout(kirimDraf, 4000); }
 };
 // Guru memperbaiki soal saat ujian berjalan: ambil teks terbaru tanpa mengganggu jawaban siswa.
@@ -927,10 +934,10 @@ function setSt(k) {
 async function kirimDraf() {
   if (DONE || SV_BUSY || !TOKEN) return;
   SV_BUSY = true; clearTimeout(SV_T);
-  const snap = JSON.stringify([JAWAB, PEL]);
+  const snap = JSON.stringify([JAWAB, PEL]), catPel = PELLOG.join(' | ');
   let ulang = 0;
   try {
-    const r = await api('simpan', { token: TOKEN, jawaban: JAWAB, pelanggaran: PEL });
+    const r = await api('simpan', { token: TOKEN, jawaban: JAWAB, pelanggaran: PEL, catPel });
     if (DONE) return;
     if (r.ok && r.selesai) { DONE = true; clearInterval(TIMER); clearInterval(SV_HB); try { localStorage.removeItem(kunciSimpan()); } catch (e) {} return selesaiUI(); }
     if (r.ok) {
@@ -957,12 +964,16 @@ function tick() {
   if (s <= 0 && !DONE) kirim();
 }
 
-function pelanggaran() {
+function pergi(alasan) { if (DONE || PRAT || LEFT) return; LEFT = true; pelanggaran(alasan); }
+function kembali() { if (!document.hidden) setTimeout(() => { if (document.hasFocus() || !document.hidden) LEFT = false; }, 300); }
+const jamIni = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+function pelanggaran(alasan) {
   if (DONE || PRAT) return;
-  PEL++; simpan(); kirimDraf();
+  alasan = alasan || 'Meninggalkan halaman ujian';
+  PEL++; PELLOG.push(jamIni() + ' ' + alasan); if (PELLOG.length > 30) PELLOG.shift(); simpan(); kirimDraf();
   const max = CFG.maxPelanggaran || 3;
   if (PEL >= max) return kirim();
-  dialog('<p><b style="color:var(--clay)">Peringatan ' + PEL + '/' + max + '</b><br>Kamu meninggalkan halaman ujian. Ujian akan dikirim otomatis jika mencapai ' + max + ' pelanggaran.</p>',
+  dialog('<p><b style="color:var(--clay)">Peringatan ' + PEL + '/' + max + '</b><br>Terdeteksi: ' + esc(alasan) + '. Ujian akan dikirim otomatis jika mencapai ' + max + ' pelanggaran.</p>',
     [{ t: 'Mengerti', c: 'background:var(--teal);color:#fff' }]);
 }
 
@@ -1076,7 +1087,7 @@ async function kirim() {
     dialog('<p><b>Mengirim jawaban…</b><br>' + (i ? 'Mencoba lagi (' + (i + 1) + '/' + jeda.length + ')…' : 'Jangan tutup halaman ini.') + '</p>', []);
     if (jeda[i]) await new Promise(r => setTimeout(r, jeda[i]));
     try {
-      const r = await api('submit', { token: TOKEN, jawaban: JAWAB, pelanggaran: PEL });
+      const r = await api('submit', { token: TOKEN, jawaban: JAWAB, pelanggaran: PEL, catPel: PELLOG.join(' | ') });
       if (r.ok) { try { localStorage.removeItem(kunciSimpan()); } catch (e) {} return selesaiUI(); }
       pesan = r.msg || 'Ditolak server.'; break;
     } catch (e) { pesan = ''; }
@@ -1332,7 +1343,7 @@ function kelasForm(id) {
     '<label class="tb" style="cursor:pointer">Pilih gambar logo<input type="file" accept="image/*" style="display:none" onchange="pilihLogo(this)"></label>' +
     '<button type="button" class="tb" onclick="hapusLogo()">Hapus logo</button></div>' +
     '<div class="g2"><div><label class="fl">Durasi bawaan (menit)</label><input class="in s" id="kDurasi" type="number" min="1" max="480" value="' + esc(k.durasi) + '"></div>' +
-    '<div><label class="fl">Batas pelanggaran pindah tab</label><input class="in s" id="kPel" type="number" min="0" max="20" value="' + esc(k.maksPel) + '"></div></div>' +
+    '<div><label class="fl">Batas pelanggaran (pindah aplikasi/tab, buka panel/senter, layar dikecilkan)</label><input class="in s" id="kPel" type="number" min="0" max="20" value="' + esc(k.maksPel) + '"></div></div>' +
     '<label class="fl">KKM (nilai minimal tuntas)</label><input class="in s" id="kKkm" type="number" min="0" max="100" style="max-width:140px" value="' + esc(k.kkm == null ? 70 : k.kkm) + '">' +
     '<label class="ck"><input type="checkbox" id="kRemA"' + (k.remedialAuto === false ? '' : ' checked') + '> Remedial otomatis: token siswa yang nilainya di bawah KKM langsung dibuka lagi (siswa yang tuntas tidak disentuh)</label>' +
     '<label class="fl">Batas kesempatan remedial otomatis</label><select class="in s" id="kRemMaks" style="max-width:240px">' + [[0, 'Tanpa batas'], [1, 'Maksimal 1 kali'], [2, 'Maksimal 2 kali'], [3, 'Maksimal 3 kali']].map(o => '<option value="' + o[0] + '"' + ((k.remedialMaks || 0) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
