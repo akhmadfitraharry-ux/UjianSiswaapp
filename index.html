@@ -539,6 +539,7 @@ body.aman.tutup #vExam{filter:blur(24px)}
           <h2>Ruang guru</h2>
           <p class="sub">Masuk untuk membuat soal, mengatur ujian, dan melihat nilai.</p>
           <div id="eGuru" class="alert hidden"></div>
+          <button class="btn hidden" id="gSidik" onclick="sidikMasuk()" style="margin-bottom:12px;background:var(--teal)">☝ Masuk dengan sidik jari</button>
           <button class="btn hidden" id="gLanjut" onclick="lanjutGuru()" style="margin-bottom:16px;background:var(--ink)">Lanjutkan sebagai <span id="gNama"></span></button>
           <label class="fl">Email</label>
           <input class="in" id="gEmail" type="email" autocomplete="username" placeholder="nama@email.com">
@@ -629,6 +630,7 @@ body.aman.tutup #vExam{filter:blur(24px)}
       <button class="tb xls" onclick="kelasForm()">+ Kelas baru</button>
       <button class="tb" onclick="perpanjang()">🔑 Masukkan kode aktivasi / perpanjang</button>
       <button class="tb" onclick="gantiNama()">👤 Ganti nama</button>
+      <button class="tb" id="btnSidik" onclick="sidikKelola()">☝ Sidik jari</button>
       <button class="tb" onclick="waForm()">🔔 Notifikasi WhatsApp</button>
       <button class="tb" onclick="gantiSandi()">Ganti kata sandi</button>
     </div>
@@ -659,8 +661,6 @@ body.aman.tutup #vExam{filter:blur(24px)}
       <input class="in" id="aCari" placeholder="Cari nama siswa..." oninput="tabel()">
       <button class="tb" onclick="muatHasil()">↻ Muat ulang</button>
       <button class="tb" onclick="salinLink()">🔗 Salin link siswa</button>
-      <button class="tb" onclick="expKartu()">🪪 Kartu token kosong (PDF)</button>
-      <button class="tb" onclick="kartuPeserta()">🎫 Kartu peserta per siswa (PDF)</button>
       <button class="tb" onclick="raporCetak()">🧾 Rapor siswa (cetak / PDF)</button>
       <button class="tb" onclick="waRingkas()">💬 Kirim ringkasan ke WhatsApp</button>
       <button class="tb" onclick="remedial()">🔁 Buka remedial manual</button>
@@ -1232,12 +1232,53 @@ async function daftarGuru() {
   b.disabled = false;
 }
 async function cekSesi() {
+  sidikTampil();
   if (!SESI || !SB_URL) return;
   try {
     const r = await api('saya');
     if (r.ok) { GURU = r; $('gNama').textContent = r.nama; $('gLanjut').classList.remove('hidden'); }
     else { SESI = ''; try { localStorage.removeItem('sesi'); } catch (e) {} }
   } catch (e) {}
+}
+
+/* ---------- Masuk dengan sidik jari (WebAuthn + rahasia perangkat) ---------- */
+var SIDIK_K = 'ujianSidik';
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), x => x.charCodeAt(0));
+function sidikData() { try { return JSON.parse(localStorage.getItem(SIDIK_K) || 'null'); } catch (e) { return null; } }
+async function sidikDidukung() {
+  try { return !!(window.isSecureContext && window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; }
+}
+window.addEventListener('load', () => sidikTampil());
+async function sidikTampil() { const d = sidikData(); if (d && d.pid && d.cred && await sidikDidukung()) $('gSidik').classList.remove('hidden'); }
+async function sidikKelola() {
+  const d = sidikData();
+  if (d) { if (!confirm('Sidik jari sudah aktif di HP ini. Matikan?')) return; try { await api('sidik_hapus', { pid: d.pid }); } catch (e) {} try { localStorage.removeItem(SIDIK_K); } catch (e) {} return alert('Masuk dengan sidik jari dimatikan di HP ini.'); }
+  if (!(await sidikDidukung())) return alert('HP ini belum bisa memakai sidik jari di browser. Pastikan sidik jari atau kunci layar sudah diatur di HP, dan aplikasi dibuka lewat alamat https.');
+  if (!confirm('Aktifkan masuk dengan sidik jari di HP ini? Setelah itu Bapak/Ibu bisa masuk tanpa mengetik kata sandi.')) return;
+  let pid = '';
+  try {
+    const r = await api('sidik_daftar', {}); if (!r.ok) return alert(r.msg);
+    pid = r.pid;
+    const cr = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Ujian Online' },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: GURU.email || GURU.nama || 'guru', displayName: GURU.nama || 'Guru' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000, attestation: 'none' } });
+    localStorage.setItem(SIDIK_K, JSON.stringify({ pid: r.pid, rahasia: r.rahasia, cred: b64u(cr.rawId) }));
+    alert('Sidik jari aktif. Lain kali tekan "Masuk dengan sidik jari" di halaman masuk.');
+  } catch (e) { if (pid) { try { await api('sidik_hapus', { pid }); } catch (x) {} } alert('Sidik jari tidak jadi diaktifkan: ' + (e && e.name === 'NotAllowedError' ? 'dibatalkan atau tidak dikenali.' : (e.message || e))); }
+}
+async function sidikMasuk() {
+  const d = sidikData(); if (!d) return; noerr('eGuru');
+  try {
+    await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64u(d.cred), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+  } catch (e) { return err('eGuru', 'Sidik jari tidak dikenali atau dibatalkan. Coba lagi, atau masuk dengan kata sandi.'); }
+  try {
+    const r = await api('sidik_masuk', { pid: d.pid, rahasia: d.rahasia });
+    if (!r.ok) { try { localStorage.removeItem(SIDIK_K); } catch (e) {} $('gSidik').classList.add('hidden'); return err('eGuru', r.msg); }
+    simpanSesi(r); bukaDasbor(r);
+  } catch (e) { err('eGuru', e.message || 'Gagal masuk.'); }
 }
 function lanjutGuru() { if (GURU) bukaDasbor(GURU); }
 async function keluarGuru() {
