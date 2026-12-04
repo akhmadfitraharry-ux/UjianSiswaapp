@@ -394,6 +394,17 @@ tbody tr:hover{background:#faf5ea}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
+
+/* ---- Mode aman ujian ---- */
+body.aman #vExam{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body.aman #vExam input,body.aman #vExam textarea{-webkit-user-select:text;user-select:text}
+body.aman #vExam img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none}
+#wm{position:fixed;inset:0;z-index:30;pointer-events:none;display:none;background-repeat:repeat}
+body.aman #wm{display:block}
+#tabir{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(250,246,238,.97);color:#1d3b36;font-weight:700;font-size:18px}
+body.aman.tutup #tabir{display:flex}
+body.aman.tutup #vExam{filter:blur(24px)}
+@media print{body.aman #vExam,body.aman #wm{display:none!important}body.aman::before{content:"Soal ujian tidak boleh dicetak.";display:block;font-size:20px;padding:30px}}
 </style>
 
 <style id="fx3d2">
@@ -561,7 +572,9 @@ tbody tr:hover{background:#faf5ea}
 </div>
 
 <!-- ================= UJIAN ================= -->
-<div id="vExam" class="hidden">
+<div id="wm" aria-hidden="true"></div>
+<div id="tabir">Kembali ke halaman ujian.<br>Layar ditutup selama kamu meninggalkan halaman ini.<br><small style="font-weight:400">Ketuk layar untuk melanjutkan.</small></div>
+<div id="vExam" class="hidden" translate="no">
   <div class="bar"><div class="bar-in">
     <div class="who"><b id="xJudul"></b><span id="xNama"></span><small id="svSt" class="sv"></small></div>
     <div class="prog"><small id="pTxt"></small><div class="track"><div class="fill" id="pFill"></div></div></div>
@@ -884,6 +897,7 @@ function mulai(sisa, draf) {
   END = Date.now() + sisa * 1000;
   mulaiPemantau(); tick(); render(); SV_KOTOR = true; kirimDraf();
   window.addEventListener('beforeunload', e => { if (!DONE) { e.preventDefault(); e.returnValue = ''; } });
+  amanAktif();
   document.addEventListener('visibilitychange', () => { if (document.hidden) pergi('Membuka aplikasi / tab lain'); else { kembali(); kirimDraf(); } });
   window.addEventListener('pagehide', () => pergi('Meninggalkan halaman ujian'));
   window.addEventListener('blur', () => setTimeout(() => { if (!document.hidden && !document.hasFocus()) pergi('Membuka panel notifikasi / senter / pop-up / aplikasi melayang'); }, 700));
@@ -964,6 +978,41 @@ function tick() {
   if (s <= 0 && !DONE) kirim();
 }
 
+
+/* ---------- Mode aman: cegah salin, cetak, screenshot/Circle to Search sebisa web ---------- */
+let AMAN_ON = false, CATAT_T = {};
+function catat(alasan) { // catatan saja (tidak menambah hitungan pelanggaran), maksimal sekali per jenis tiap 20 dtk
+  if (DONE || PRAT) return; const n = Date.now(); if (CATAT_T[alasan] && n - CATAT_T[alasan] < 20000) return; CATAT_T[alasan] = n;
+  PELLOG.push(jamIni() + ' ' + alasan + ' (hanya dicatat)'); if (PELLOG.length > 30) PELLOG.shift(); simpan(); kirimDraf();
+}
+function tabirOn(v) { if (!AMAN_ON || DONE) return; document.body.classList.toggle('tutup', !!v); }
+function amanAktif() {
+  if (AMAN_ON || PRAT) return; AMAN_ON = true;
+  document.body.classList.add('aman');
+  const nm = String(NAMA || '').replace(/[<>&"']/g, '').slice(0, 30), tg = String(TOKEN || '').replace(/[^A-Za-z0-9]/g, '');
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='260' height='170'><text x='20' y='110' transform='rotate(-24 130 85)' font-family='Arial' font-size='15' font-weight='700' fill='rgba(60,60,60,0.11)'>" + nm + " · " + tg + "</text></svg>";
+  $('wm').style.backgroundImage = 'url("data:image/svg+xml;utf8,' + encodeURIComponent(svg) + '")';
+  const ok = e => /^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '');
+  document.addEventListener('contextmenu', e => { if (!DONE) { e.preventDefault(); catat('Menekan lama / klik kanan'); } });
+  ['copy', 'cut'].forEach(t => document.addEventListener(t, e => { if (!DONE && !ok(e)) { e.preventDefault(); catat('Mencoba menyalin soal'); } }));
+  document.addEventListener('selectstart', e => { if (!DONE && !ok(e)) e.preventDefault(); });
+  document.addEventListener('dragstart', e => { if (!DONE) e.preventDefault(); });
+  window.addEventListener('beforeprint', () => { if (!DONE) pergi('Mencoba mencetak soal'); });
+  document.addEventListener('keydown', e => {
+    if (DONE) return; const k = (e.key || '').toLowerCase(), cm = e.ctrlKey || e.metaKey;
+    if (k === 'printscreen' || (e.metaKey && e.shiftKey && /^[345]$/.test(k))) { e.preventDefault(); try { navigator.clipboard.writeText(' '); } catch (x) {} pergi('Mencoba screenshot'); }
+    else if (k === 'f12' || (cm && e.shiftKey && /^[ijc]$/.test(k)) || (cm && /^[spu]$/.test(k))) { e.preventDefault(); pergi('Mencoba membuka alat pengembang / menyimpan / mencetak'); }
+    else if (cm && /^[ca]$/.test(k) && !ok(e)) { e.preventDefault(); catat('Mencoba menyalin soal'); }
+  });
+  // Tutup layar secepat mungkin begitu halaman kehilangan fokus/tersembunyi (menyulitkan screenshot & Circle to Search)
+  document.addEventListener('visibilitychange', () => tabirOn(document.hidden));
+  window.addEventListener('blur', () => tabirOn(true));
+  window.addEventListener('pagehide', () => tabirOn(true));
+  const buka = () => { if (!document.hidden && document.hasFocus()) tabirOn(false); };
+  window.addEventListener('focus', () => setTimeout(buka, 150)); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(buka, 250); });
+  $('tabir').addEventListener('click', () => { if (!document.hidden) tabirOn(false); });
+  setInterval(() => { if (!DONE && document.body.classList.contains('tutup') && !document.hidden && document.hasFocus()) tabirOn(false); }, 1500);
+}
 function pergi(alasan) { if (DONE || PRAT || LEFT) return; LEFT = true; pelanggaran(alasan); }
 function kembali() { if (!document.hidden) setTimeout(() => { if (document.hasFocus() || !document.hidden) LEFT = false; }, 300); }
 const jamIni = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -1068,6 +1117,7 @@ function konfirmasi() {
 }
 
 function selesaiUI() {
+  document.body.classList.remove('aman', 'tutup'); AMAN_ON = false;
   $('modal').innerHTML = '<div class="ov"><div class="dlg res" data-tilt="0.6">' +
     '<div class="coin" style="width:76px;height:76px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-size:42px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px">✓</div>' +
     '<h3 class="serif" style="font-size:28px;margin-bottom:10px">Hebat, ujian selesai! 🎉</h3>' +
