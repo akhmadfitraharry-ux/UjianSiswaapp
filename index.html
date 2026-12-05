@@ -418,6 +418,9 @@ html[data-tema] body{background-image:radial-gradient(rgba(var(--teal-rgb),.10) 
 .tmx i{width:44px;height:44px;border-radius:14px;border:3px solid transparent;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 .tmx input{position:absolute;opacity:0;pointer-events:none}
 .tmx input:checked+i{border-color:var(--ink);transform:scale(1.08)}
+
+body.maju #nav,body.maju .fab,body.maju #bRagu,body.maju .acts .a-ghost{display:none!important}
+body.maju .acts{justify-content:flex-end}
 </style>
 
 <style id="fx3d2">
@@ -568,7 +571,7 @@ html[data-tema] body{background-image:radial-gradient(rgba(var(--teal-rgb),.10) 
           <div id="eDaftar" class="alert hidden"></div>
           <label class="fl">1. Nama guru / sekolah</label><input class="in" id="dNama" placeholder="Contoh: Ibu Rina, SDN 2 Contoh" autocomplete="name">
           <label class="fl">2. Email (untuk masuk)</label><input class="in" id="dEmail" type="email" placeholder="nama@email.com" autocomplete="email">
-          <label class="fl">3. Kata sandi (minimal 6 karakter)</label><input class="in" id="dSandi" type="password" autocomplete="new-password" style="margin-bottom:8px">
+          <label class="fl">3. Kata sandi (minimal 8 karakter, huruf dan angka)</label><input class="in" id="dSandi" type="password" autocomplete="new-password" style="margin-bottom:8px">
           <label class="ck" style="margin:0 0 16px"><input type="checkbox" onchange="lihatSandi('dSandi',this)"> Tampilkan kata sandi</label>
           <label class="fl">4. Pilih paket aktivasi</label>
           <select class="in" id="dPaket"><option selected>6 bulan</option><option>12 bulan</option></select>
@@ -678,6 +681,7 @@ html[data-tema] body{background-image:radial-gradient(rgba(var(--teal-rgb),.10) 
       <button class="tb" onclick="waRingkas()">💬 Kirim ringkasan ke WhatsApp</button>
       <button class="tb" onclick="remedial()">🔁 Buka remedial manual</button>
       <button class="tb" onclick="muatAnalisis()">📊 Analisis soal</button>
+      <button class="tb" onclick="kembarPanel()">🔎 Cek jawaban kembar</button>
       <button class="tb pdf" onclick="expPDF()">Unduh PDF</button>
       <button class="tb xls" onclick="expXLSX()">Unduh Excel</button>
       <button class="tb" onclick="expCSV()">Unduh CSV</button>
@@ -762,7 +766,8 @@ function zoomImg(el) {
 }
 
 let MAPEL = '', CFG = {}, SOAL = [], JAWAB = {}, RAGU = {}, CUR = 0, TOKEN = '', NAMA = '';
-let END = 0, TIMER = null, PEL = 0, DONE = false, HASIL = [], PELLOG = [], LEFT = false, LEBAR0 = 0;
+let END = 0, TIMER = null, PEL = 0, DONE = false, HASIL = [], PELLOG = [], LEFT = false, LEBAR0 = 0, MAJU = false, PENUH = false, MAXCUR = 0;
+function devId() { try { let d = localStorage.getItem('ujianDev'); if (!d || d.length < 8) { d = 'D' + Array.from(crypto.getRandomValues(new Uint8Array(12))).map(x => x.toString(36).padStart(2, '0')).join(''); localStorage.setItem('ujianDev', d); } return d; } catch (e) { return ''; } }
 let SIG = '', SV_T = null, SV_HB = null, SV_BUSY = false, SV_KOTOR = false, GAGAL = false;
 
 async function api(action, data = {}) {
@@ -850,10 +855,10 @@ async function masuk() {
   if (!nama || !token) return err('eSiswa', $('selNama').classList.contains('hidden') ? 'Nama dan token wajib diisi.' : 'Pilih namamu dari daftar dan isi token.');
   const b = $('btnMasuk'); b.disabled = true; b.textContent = 'Memeriksa...';
   try {
-    const r = await api('login', { nama, token });
+    const r = await api('login', { nama, token, dev: devId() });
     if (!r.ok && r.bahas) { b.disabled = false; b.textContent = 'Mulai mengerjakan'; return lihatBahas(nama, token); }
     if (!r.ok) throw new Error(r.msg);
-    NAMA = r.nama; TOKEN = r.token; MAPEL = r.mapel || '';
+    NAMA = r.nama; TOKEN = r.token; MAPEL = r.mapel || ''; MAJU = !!r.majuSaja; PENUH = !!r.layarPenuh;
     const q = await api('soal', { token: TOKEN });
     if (!q.ok || !q.soal.length) throw new Error(q.msg || 'Soal belum tersedia.');
     SOAL = q.soal; SIG = q.sig || ''; mulai(r.sisa, q.draf);
@@ -908,6 +913,7 @@ function mulai(sisa, draf) {
   document.title = MAPEL + ' - ' + (CFG.judul || 'Ujian');
   $('xNama').textContent = NAMA + ' · ' + (CFG.kelas || '');
   END = Date.now() + sisa * 1000;
+  MAXCUR = CUR; masukPenuh();
   mulaiPemantau(); tick(); render(); SV_KOTOR = true; kirimDraf();
   window.addEventListener('beforeunload', e => { if (!DONE) { e.preventDefault(); e.returnValue = ''; } });
   amanAktif();
@@ -1026,6 +1032,15 @@ function amanAktif() {
   $('tabir').addEventListener('click', () => { if (!document.hidden) tabirOn(false); });
   setInterval(() => { if (!DONE && document.body.classList.contains('tutup') && !document.hidden && document.hasFocus()) tabirOn(false); }, 1500);
 }
+
+/* ---------- Layar penuh paksa (opsional per kelas) ---------- */
+function masukPenuh() {
+  if (!PENUH || PRAT) return;
+  try { const e = document.documentElement; if (!document.fullscreenElement && e.requestFullscreen) e.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (x) {}
+  if (window._fsOn) return; window._fsOn = true;
+  document.addEventListener('fullscreenchange', () => { if (PENUH && !DONE && !PRAT && !document.fullscreenElement) { pergi('Keluar dari layar penuh'); setTimeout(() => { LEFT = false; }, 1500); } });
+  document.addEventListener('click', () => { if (PENUH && !DONE && !PRAT && !document.fullscreenElement) masukPenuh(); }, true);
+}
 function pergi(alasan) { if (DONE || PRAT || LEFT) return; LEFT = true; pelanggaran(alasan); }
 function kembali() { if (!document.hidden) setTimeout(() => { if (document.hasFocus() || !document.hidden) LEFT = false; }, 300); }
 const jamIni = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -1051,7 +1066,8 @@ function ringkasUI() {
 }
 function render() {
   const q = SOAL[CUR], j = q.jenis || 'pg';
-  $('qMeta').textContent = 'Soal ' + (CUR + 1) + ' dari ' + SOAL.length;
+  document.body.classList.toggle('maju', MAJU);
+  $('qMeta').textContent = 'Soal ' + (CUR + 1) + ' dari ' + SOAL.length + (MAJU ? ' · tidak bisa kembali setelah Lanjut' : '');
   const sb = $('stimBox');
   if (q.stimulus) { sb.innerHTML = '<div class="eyebrow">Stimulus</div><div class="stim-text">' + rich(q.stimulus) + '</div>'; sb.classList.remove('hidden'); }
   else sb.classList.add('hidden');
@@ -1110,8 +1126,8 @@ function animSoal(dir) {
   o.classList.add('enter'); clearTimeout(window._enT);
   window._enT = setTimeout(() => o.classList.remove('enter'), 800);
 }
-function ke(i) { const dir = i >= CUR ? 1 : -1; CUR = i; simpan(); render(); animSoal(dir); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-function gerak(d) { const i = CUR + d; if (i >= 0 && i < SOAL.length) ke(i); }
+function ke(i) { if (MAJU && i !== CUR && i !== CUR + 1) return; const dir = i >= CUR ? 1 : -1; CUR = i; simpan(); render(); animSoal(dir); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+function gerak(d) { const i = CUR + d; if (MAJU && d < 0) return; if (i >= 0 && i < SOAL.length) ke(i); }
 
 /* ---------- Dialog & kirim ---------- */
 function dialog(html, acts) {
@@ -1330,7 +1346,7 @@ async function lupaKirim() {
     $('modal').innerHTML = '<div class="ov"><div class="dlg" data-tilt="0.6"><h3 class="serif" style="font-size:22px;margin-bottom:8px">Masukkan kode</h3>' +
       '<p style="font-size:14px;color:var(--muted);margin-bottom:8px">' + esc(r.msg) + '</p><input type="hidden" id="lpEm2" value="' + esc(em) + '">' +
       '<input class="in s" id="lpKode" inputmode="numeric" maxlength="6" placeholder="Kode 6 angka" autocomplete="one-time-code">' +
-      '<input class="in s" id="lpBaru" type="password" placeholder="Kata sandi baru (minimal 6 karakter)" style="margin-top:8px"><div id="lpMsg" class="pm"></div>' +
+      '<input class="in s" id="lpBaru" type="password" placeholder="Kata sandi baru (minimal 8 karakter, huruf dan angka)" style="margin-top:8px"><div id="lpMsg" class="pm"></div>' +
       '<div class="row"><button style="background:var(--teal);color:#fff" onclick="lupaPakai()">Simpan kata sandi baru</button><button style="background:#efe8da" onclick="$(\'modal\').innerHTML=\'\'">Batal</button></div></div></div>';
   } catch (e) { $('lpMsg').style.color = 'var(--red)'; $('lpMsg').textContent = e.message || 'Tidak bisa menghubungi server.'; }
 }
@@ -1428,7 +1444,7 @@ async function gantiNama() {
   try { const r = await api('ganti_nama', { nama: nm }); if (!r.ok) return alert(r.msg); GURU = r; dasborUI(); } catch (e) { alert(e.message); }
 }
 async function gantiSandi() {
-  const lama = prompt('Kata sandi lama:'); if (lama === null) return; const baru = prompt('Kata sandi baru (minimal 6 karakter):'); if (baru === null) return;
+  const lama = prompt('Kata sandi lama:'); if (lama === null) return; const baru = prompt('Kata sandi baru (minimal 8 karakter, huruf dan angka):'); if (baru === null) return;
   try { const r = await api('ganti_sandi', { lama, baru }); alert(r.msg); } catch (e) { alert(e.message); }
 }
 
@@ -1456,6 +1472,9 @@ function kelasForm(id) {
     '<button type="button" class="tb" onclick="hapusLogo()">Hapus logo</button></div>' +
     '<div class="g2"><div><label class="fl">Durasi bawaan (menit)</label><input class="in s" id="kDurasi" type="number" min="1" max="480" value="' + esc(k.durasi) + '"></div>' +
     '<label class="fl">🎨 Tema warna (tampil juga di layar siswa)</label><div class="tmx">' + TEMA.map(x => '<label><input type="radio" name="kTema" value="' + x[0] + '"' + ((k.tema || 'hijau') === x[0] ? ' checked' : '') + ' onchange="temaPilih(this.value)"><i style="background:' + x[2] + '"></i>' + x[1] + '</label>').join('') + '</div>' +
+    '<label class="ck"><input type="checkbox" id="kKunci"' + ck(k.kunciPerangkat !== false) + '> 🔒 Kunci token ke satu HP (token tidak bisa dipakai di HP lain)</label>' +
+    '<label class="ck"><input type="checkbox" id="kFs"' + ck(k.layarPenuh) + '> ⛶ Wajib layar penuh (khusus Chromebook/komputer/Android; keluar layar penuh = pelanggaran)</label>' +
+    '<label class="fl">⏱ Tandai "selesai terlalu cepat" bila siswa selesai kurang dari ... % durasi (0 = mati)</label><input class="in s" id="kMin" type="number" min="0" max="90" style="max-width:140px" value="' + esc(k.minPersen == null ? 20 : k.minPersen) + '">' +
     '<div><label class="fl">Batas pelanggaran (pindah aplikasi/tab, buka panel/senter, layar dikecilkan)</label><input class="in s" id="kPel" type="number" min="0" max="20" value="' + esc(k.maksPel) + '"></div></div>' +
     '<label class="fl">KKM (nilai minimal tuntas)</label><input class="in s" id="kKkm" type="number" min="0" max="100" style="max-width:140px" value="' + esc(k.kkm == null ? 70 : k.kkm) + '">' +
     '<label class="ck"><input type="checkbox" id="kRemA"' + (k.remedialAuto === false ? '' : ' checked') + '> Remedial otomatis: token siswa yang nilainya di bawah KKM langsung dibuka lagi (siswa yang tuntas tidak disentuh)</label>' +
@@ -1486,7 +1505,7 @@ function pilihLogo(inp) {
   rd.readAsDataURL(f);
 }
 async function simpanKelas(id) {
-  const d = { judul: val('kJudul'), sekolah: val('kSekolah'), nama: val('kNama'), logo: val('kLogo'), durasi: val('kDurasi'), kkm: val('kKkm'), remedialAuto: $('kRemA').checked, remedialMaks: val('kRemMaks'), maksPel: val('kPel'), tema: (document.querySelector('input[name=kTema]:checked') || {}).value || 'hijau', acakSoal: $('kAS').checked, acakPilihan: $('kAP').checked };
+  const d = { judul: val('kJudul'), sekolah: val('kSekolah'), nama: val('kNama'), logo: val('kLogo'), durasi: val('kDurasi'), kkm: val('kKkm'), remedialAuto: $('kRemA').checked, remedialMaks: val('kRemMaks'), maksPel: val('kPel'), kunciPerangkat: $('kKunci').checked, layarPenuh: $('kFs').checked, minPersen: val('kMin'), tema: (document.querySelector('input[name=kTema]:checked') || {}).value || 'hijau', acakSoal: $('kAS').checked, acakPilihan: $('kAP').checked };
   if (id) d.kelas = id; else d.kelas = '';
   try {
     const ng = val('kGuru').trim();
@@ -1544,13 +1563,14 @@ function jadwalForm(id) {
     '<div><label class="fl">Ujian ditutup (kosong = tidak dibatasi)</label><input class="in s" id="jTutup" type="datetime-local" value="' + keLokal(m.tutup) + '"></div></div>' +
     '<label class="fl">Durasi pengerjaan (menit, kosong = ikut bawaan kelas)</label><input class="in s" id="jDurasi" type="number" min="1" max="480" value="' + (m.durasiKhusus || '') + '">' +
     '<label class="fl">KKM khusus mapel ini (kosongkan = ikut KKM kelas)</label><input class="in s" id="jKkm" type="number" min="0" max="100" style="max-width:140px" value="' + (m.kkm == null ? '' : m.kkm) + '">' +
+    '<label class="ck"><input type="checkbox" id="jMaju"' + (m.majuSaja ? ' checked' : '') + '> ➡ Satu soal satu arah (siswa tidak bisa kembali ke soal sebelumnya)</label>' +
     '<label class="ck"><input type="checkbox" id="jAktif"' + (m.aktif ? ' checked' : '') + '> Ujian aktif (matikan untuk menutup sementara)</label>' +
     '<div id="pnMsg" class="pm"></div><div class="row2"><button class="tb xls" onclick="simpanJadwal(\'' + id + '\')">Simpan</button></div>', 'mapelUI()');
 }
 async function simpanJadwal(id) {
   const iso = v => v ? new Date(v).toISOString() : null;
   try {
-    const r = await api('mapel_simpan', { mapel: id, nama: val('jNama'), buka: iso(val('jBuka')), tutup: iso(val('jTutup')), durasi: val('jDurasi') || null, kkm: val('jKkm') === '' ? null : val('jKkm'), aktif: $('jAktif').checked });
+    const r = await api('mapel_simpan', { mapel: id, nama: val('jNama'), buka: iso(val('jBuka')), tutup: iso(val('jTutup')), durasi: val('jDurasi') || null, kkm: val('jKkm') === '' ? null : val('jKkm'), aktif: $('jAktif').checked, majuSaja: $('jMaju').checked });
     if (!r.ok) return pesan(r.msg); MAPELD = r.mapel; mapelUI(); muatHasil();
   } catch (e) { pesan(e.message); }
 }
@@ -1576,12 +1596,13 @@ function tokenUI(mid) {
     '<div class="mp"><div class="mh"><b>Daftar token' + (fn ? ' ' + esc(fn) : '') + '</b><small>' + list.length + ' token · ' + kosong + ' belum dipakai</small></div>' +
     (list.length ? '<div class="row2"><button class="tb" onclick="tkPilihSemua(\'' + mid + '\')">☑ Pilih semua yang belum dipakai</button><button class="tb" onclick="TK_PILIH={};tokenUI(\'' + mid + '\')">Batal pilih</button>' +
       '<button class="tb" id="tkHpsBtn" style="color:#b91c1c" onclick="tkHapusPilih(\'' + mid + '\')">🗑 Hapus yang dipilih (' + pilih + ')</button></div>' : '') +
-    (list.map(x => '<label class="sl" style="display:flex;gap:10px;align-items:center;padding:8px 0;cursor:' + (x.status === 'Belum' ? 'pointer' : 'default') + '"><input type="checkbox" ' + (x.status === 'Belum' ? '' : 'disabled ') + (TK_PILIH[x.token] ? 'checked ' : '') + 'onchange="tkCek(\'' + x.token + '\',this.checked,\'' + mid + '\')"><span style="font-family:monospace;font-weight:700;min-width:70px">' + esc(x.token) + '</span><span style="flex:1">' + (x.untuk ? esc(x.untuk) : '<small style="color:var(--muted)">(belum bernama)</small>') + '</span><small>' + esc(x.status) + '</small></label>').join('') || '<div class="kosong">Belum ada token' + (fn ? ' untuk folder ini' : '') + '. Tekan Buat token atau Cetak kartu bernama.</div>') +
+    (list.map(x => '<label class="sl" style="display:flex;gap:10px;align-items:center;padding:8px 0;cursor:' + (x.status === 'Belum' ? 'pointer' : 'default') + '"><input type="checkbox" ' + (x.status === 'Belum' ? '' : 'disabled ') + (TK_PILIH[x.token] ? 'checked ' : '') + 'onchange="tkCek(\'' + x.token + '\',this.checked,\'' + mid + '\')"><span style="font-family:monospace;font-weight:700;min-width:70px">' + esc(x.token) + '</span><span style="flex:1">' + (x.untuk ? esc(x.untuk) : '<small style="color:var(--muted)">(belum bernama)</small>') + '</span><small>' + esc(x.status) + '</small>' + (x.terkunci ? '<button class="tb" style="padding:4px 8px;font-size:12px" onclick="event.preventDefault();tkLepas(\'' + x.token + '\',\'' + mid + '\')">🔒 Lepas</button>' : '') + '</label>').join('') || '<div class="kosong">Belum ada token' + (fn ? ' untuk folder ini' : '') + '. Tekan Buat token atau Cetak kartu bernama.</div>') +
     '</div>' +
     (kosong ? '<div class="row2"><button class="tb" style="color:#b91c1c" onclick="tkHapusKosong(\'' + mid + '\')">🗑 Hapus semua token kosong' + (fn ? ' folder ini' : ' (tanpa folder)') + ' (' + kosong + ')</button></div><p class="hl">Token yang sudah dipakai atau sedang dipakai siswa tidak ikut terhapus, dan nilai yang sudah masuk tetap aman.</p>' : ''),
     'mapelUI()');
 }
 function tkCek(t, v, mid) { if (v) TK_PILIH[t] = 1; else delete TK_PILIH[t]; const b = $('tkHpsBtn'); if (b) b.textContent = '🗑 Hapus yang dipilih (' + Object.keys(TK_PILIH).length + ')'; }
+async function tkLepas(t, mid) { if (!confirm('Lepas kunci perangkat token ' + t + '? Siswa bisa masuk dari HP lain.')) return; try { const r = await api('token_lepas', { token: t }); await tokenPanel(mid); pesan(r.msg || 'Selesai', true); } catch (e) { pesan(e.message); } }
 function tkPilihSemua(mid) { const m = MAPELD.find(x => x.id === mid), fn = tkFolderNama(m); TKL.filter(x => (x.folder || '') === fn && x.status === 'Belum').forEach(x => { TK_PILIH[x.token] = 1; }); tokenUI(mid); }
 async function tkSegar(mid, msg) { const r2 = await api('mapel_daftar'); if (r2.ok) MAPELD = r2.mapel; await tokenPanel(mid); if (msg) pesan(msg, true); muatHasil(); }
 async function tkBuat(mid) {
@@ -2157,9 +2178,14 @@ function cadanganPanel() {
   panel('Cadangan kelas',
     '<p class="hl" id="cdTerakhir"></p><p class="hl">Unduh semua soal (beserta gambar), daftar siswa, dan nilai kelas ini ke satu berkas. Simpan di HP, flashdisk, atau Google Drive. Berkas ini bisa dipakai untuk memulihkan soal jika data hilang atau untuk memindahkan soal ke kelas lain.</p>' +
     '<div class="row2"><button class="tb xls" onclick="cadanganUnduh()">⬇ Unduh cadangan</button></div>' +
+    '<label class="ck" style="margin-top:12px"><input type="checkbox" id="cdEmail" onchange="cadanganEmail(this.checked)"> 📧 Kirim cadangan otomatis tiap minggu ke email saya <small id="cdEmailInfo"></small></label>' +
     '<p class="hl" style="margin-top:18px"><b>Pulihkan dari cadangan.</b> Soal mapel yang namanya sama akan <b>diganti</b>; mapel yang belum ada dibuat baru. Daftar siswa hanya dipulihkan jika kelas ini belum punya daftar. Nilai dan token tidak diubah.</p>' +
     '<input type="file" id="cdBerkas" accept=".json,application/json" class="in s">' +
     '<div class="row2" style="margin-top:8px"><button class="tb" onclick="cadanganPulih()">⬆ Pulihkan</button></div><div id="pnMsg" class="pm"></div>');
+  api('cadangan_email', {}).then(r => { if (r.ok && $('cdEmail')) { $('cdEmail').checked = !!r.aktif; $('cdEmailInfo').textContent = r.aktif ? (r.siap ? '(aktif)' : '(tersimpan, tetapi pengirim email belum diatur pemilik aplikasi)') : ''; } }).catch(() => {});
+}
+async function cadanganEmail(v) {
+  try { const r = await api('cadangan_email', { aktif: v }); if (!r.ok) return pesan(r.msg); $('cdEmailInfo').textContent = r.aktif ? (r.siap ? '(aktif)' : '(tersimpan, tetapi pengirim email belum diatur pemilik aplikasi)') : ''; } catch (e) { pesan(e.message); }
 }
 async function cadanganUnduh() {
   try {
@@ -2277,19 +2303,39 @@ const fmtS = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math
 let HASIL_SIBUK = false;
 async function muatPantau() {
   if (!SESI || !KELAS_ID) return;
-  try { const r = await api('pantau', {}); if (r.ok) { PANTAU = r.daftar; PANTAU_AT = Date.now(); pantauUI(); if (window._hasilN != null && r.hasilN !== window._hasilN && !HASIL_SIBUK) { HASIL_SIBUK = true; try { await muatHasil(); } finally { HASIL_SIBUK = false; } } } } catch (e) { $('aPantau').dataset.err = '1'; }
+  try { const r = await api('pantau', {}); if (r.ok) { PANTAU = r.daftar; PANTAU_AT = Date.now(); pantauUI(); if (window._hasilN != null && r.hasilN > window._hasilN && bunyiOn()) bunyi();
+      if (window._hasilN != null && r.hasilN !== window._hasilN && !HASIL_SIBUK) { HASIL_SIBUK = true; try { await muatHasil(); } finally { HASIL_SIBUK = false; } } } } catch (e) { $('aPantau').dataset.err = '1'; }
+}
+
+async function kembarPanel() {
+  try {
+    const r = await api('kembar', {}); if (!r.ok) return alert(r.msg);
+    panel('Cek jawaban kembar', '<p class="hl">Daftar pasangan siswa yang <b>jawaban salahnya sama persis</b> pada banyak soal pilihan ganda. Ini hanya petunjuk untuk diperiksa guru, bukan bukti kecurangan (soal yang sulit bisa membuat banyak siswa salah di pilihan yang sama).</p>' +
+      (r.pasangan.length ? r.pasangan.map(x => '<div class="mp"><b>' + esc(x.a) + ' &amp; ' + esc(x.b) + '</b><br><small>' + esc(x.mapel) + ' · ' + x.sama + ' jawaban salah yang sama (salah ' + x.salahA + ' dan ' + x.salahB + ' soal)</small></div>').join('') : '<div class="kosong">Tidak ada pasangan yang mencurigakan.</div>'), '');
+  } catch (e) { alert('Gagal menghubungi server.'); }
+}
+
+const bunyiOn = () => { try { return localStorage.getItem('bunyi') !== '0'; } catch (e) { return true; } };
+function bunyiToggle() { try { localStorage.setItem('bunyi', bunyiOn() ? '0' : '1'); } catch (e) {} pantauUI(); if (bunyiOn()) bunyi(); }
+function bunyi() {
+  try {
+    const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const x = window._ac || (window._ac = new A()), t = x.currentTime;
+    [660, 880].forEach((f, i) => { const o = x.createOscillator(), g = x.createGain(); o.frequency.value = f; o.connect(g); g.connect(x.destination); g.gain.setValueAtTime(0.0001, t + i * .18); g.gain.exponentialRampToValueAtTime(.25, t + i * .18 + .02); g.gain.exponentialRampToValueAtTime(.0001, t + i * .18 + .16); o.start(t + i * .18); o.stop(t + i * .18 + .18); });
+    if (navigator.vibrate) navigator.vibrate(120);
+  } catch (e) {}
 }
 function pantauUI() {
   const L = PANTAU;
-  $('aPantau').innerHTML = '<div class="pt"><b>Sedang mengerjakan: ' + L.length + ' siswa</b><span>diperbarui otomatis tiap beberapa detik; nilai baru langsung masuk rekap</span></div>' +
+  $('aPantau').innerHTML = '<div class="pt"><b>Sedang mengerjakan: ' + L.length + ' siswa</b><span>diperbarui otomatis; nilai baru langsung masuk rekap <button class="tb" style="padding:3px 8px;font-size:12px" onclick="bunyiToggle()">' + (bunyiOn() ? '🔔 Bunyi aktif' : '🔕 Bunyi mati') + '</button></span></div>' +
     (L.length ? '<div class="pl">' + L.map((x, i) => {
       const pct = x.total ? Math.min(100, Math.round(x.terjawab / x.total * 100)) : 0;
       const diam = x.simpan !== null && x.simpan > 90;
-      return '<div class="pc"><div class="r1"><b>' + esc(x.nama) + '</b><span class="tm' + (x.sisa <= 300 ? ' warn' : '') + '" data-i="' + i + '">' + fmtS(x.sisa) + '</span></div>' +
+      const mx = (KELAS_DATA && KELAS_DATA.maksPel) || 3, hampir = x.pel >= Math.max(1, mx - 1);
+      return '<div class="pc"' + (hampir ? ' style="border-color:#b91c1c;box-shadow:0 0 0 2px rgba(185,28,28,.35)"' : '') + '><div class="r1"><b>' + esc(x.nama) + '</b><span class="tm' + (x.sisa <= 300 ? ' warn' : '') + '" data-i="' + i + '">' + fmtS(x.sisa) + '</span></div>' +
         '<small>' + esc(x.mapel) + ' · ' + esc(x.token) + (x.tambah ? ' · +' + x.tambah + ' mnt' : '') + '</small>' +
         '<div class="bar2"><i style="width:' + pct + '%"></i></div>' +
         '<div class="r3"><span>' + x.terjawab + ' dari ' + x.total + ' soal terjawab</span><span>' +
-        (x.pel ? '<span class="bd">Pel. ' + x.pel + '</span> ' : '') + (diam ? '<span class="bd w">Tanpa kabar ' + Math.round(x.simpan / 60) + ' mnt</span>' : '') + '</span></div>' +
+        (x.pel ? '<span class="bd">' + (hampir ? '⚠ ' : '') + 'Pel. ' + x.pel + '/' + mx + '</span> ' : '') + (diam ? '<span class="bd w">Tanpa kabar ' + Math.round(x.simpan / 60) + ' mnt</span>' : '') + '</span></div>' +
         '<div class="r3"><span></span><button onclick="tambahWkt(' + i + ')">+ Waktu</button></div></div>';
     }).join('') + '</div>' : '<div class="kosong">Belum ada siswa yang sedang mengerjakan.</div>');
 }
